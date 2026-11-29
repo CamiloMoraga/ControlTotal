@@ -14,5 +14,6 @@ Este registro distingue el historial indicado por el proyecto de lo comprobable 
 | Ficha de Crianza | Pendiente | Derivar desde promedios diarios de PostgreSQL. |
 | Bloque 4.3: Eventos operacionales (4.3.1–4.3.4) | **Completado**, con validación manual en navegador confirmada por el usuario | Registro y consulta, interfaz `/eventos`, control de revisión y eliminación física auditada. El cierre de 4.3.4 reportó 116/116 pruebas aprobadas. Véase la [validación del cierre](../modulos/eventos.md#validación-del-cierre). |
 | Reportes | Requisitos pendientes de revisión | Revisar Reportes Diarios y Unificados antes de diseñar o implementar. |
+| Dashboard Operacional | Pendiente | Bloque futuro; [diseño funcional y visual](../modulos/dashboard.md) aprobado, sin implementación. |
 
 No se asignan números de bloque a las funcionalidades cuyo orden aún no está definido. La [documentación de módulos](../README.md#módulos) distingue requisitos confirmados y decisiones pendientes.
