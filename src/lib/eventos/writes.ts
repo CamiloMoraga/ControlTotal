@@ -7,41 +7,59 @@ import {
 
 export type EventoDatabase = Pick<typeof prisma, "$transaction">;
 type Tx = Prisma.TransactionClient;
-type Action = "CREATE" | "UPDATE" | "CLOSE" | "REOPEN";
-type WriteErrorCode = "NOT_FOUND" | "INVALID_REFERENCE" | "INVALID_VALUE" | "INVALID_INTERVAL"
+export type EventoWriteErrorCode = "NOT_FOUND" | "INVALID_REFERENCE" | "INVALID_VALUE" | "INVALID_INTERVAL"
   | "INVALID_STATE" | "CONFLICT" | "UNAVAILABLE";
-type WriteFailure = { ok: false; code: WriteErrorCode; message: string; field?: keyof EventoFieldErrors };
-export type EventoWriteResult = { ok: true; changed: boolean; id: string; message: string } | WriteFailure;
+type WriteFailure = { ok: false; code: EventoWriteErrorCode; message: string; field?: keyof EventoFieldErrors };
+type WriteSuccess = { ok: true; changed: boolean; id: string; message: string; updatedAt: Date };
+type DeleteSuccess = { ok: true; changed: true; id: string; message: string };
+export type EventoWriteResult = WriteSuccess | WriteFailure;
+export type EventoDeleteResult = DeleteSuccess | WriteFailure;
 
 const snapshotSelect = {
   id: true, pisciculturaId: true, inicio: true, fin: true, tipo: true, ocurrencias: true,
   personal: true, observacion: true, valor: true, parametroId: true, categoriaId: true, condicionId: true,
-  areaId: true, motivoId: true, submotivoId: true, estanques: { select: { estanque: true } },
+  areaId: true, motivoId: true, submotivoId: true, updatedAt: true, estanques: { select: { estanque: true } },
 } satisfies Prisma.EventoOperacionalSelect;
 type EventoRow = Prisma.EventoOperacionalGetPayload<{ select: typeof snapshotSelect }>;
-type EventoFields = Omit<EventoRow, "id" | "estanques">;
+type EventoFields = Omit<EventoRow, "id" | "updatedAt" | "estanques">;
 type ReferenceRow = { activo: boolean; motivoId?: string };
 
-function failure(code: WriteErrorCode, message: string, field?: keyof EventoFieldErrors): WriteFailure {
+function failure(code: EventoWriteErrorCode, message: string, field?: keyof EventoFieldErrors): WriteFailure {
   return { ok: false, code, message, ...(field ? { field } : {}) };
 }
 
-async function transact(db: EventoDatabase, callback: (tx: Tx) => Promise<EventoWriteResult>): Promise<EventoWriteResult> {
+async function transact<Success>(
+  db: EventoDatabase, callback: (tx: Tx) => Promise<Success | WriteFailure>, operation: "save" | "delete" = "save",
+): Promise<Success | WriteFailure> {
   try {
     return await db.$transaction(callback, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   } catch (error) {
     // Un fallo de SQL o auditoría sale de la transacción para revertir la operación completa.
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
-      if (error.code === "P2003") return failure("INVALID_REFERENCE", "La referencia seleccionada ya no es válida.");
+      if (operation === "save" && error.code === "P2003") {
+        return failure("INVALID_REFERENCE", "La referencia seleccionada ya no es válida.");
+      }
       if (error.code === "P2034") return failure("CONFLICT", "Hubo un cambio concurrente. Recarga e inténtalo nuevamente.");
     }
-    return failure("UNAVAILABLE", "No se pudo guardar el evento. Inténtalo nuevamente.");
+    return failure("UNAVAILABLE", operation === "delete"
+      ? "No se pudo eliminar el evento. Inténtalo nuevamente."
+      : "No se pudo guardar el evento. Inténtalo nuevamente.");
   }
 }
 
 async function lockEvento(tx: Tx, id: string) {
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM evento_operacional WHERE id = ${id}::uuid FOR UPDATE`;
   return rows.length ? tx.eventoOperacional.findUnique({ where: { id }, select: snapshotSelect }) : null;
+}
+
+function revisionConflict(before: EventoRow, expectedUpdatedAt: Date) {
+  return before.updatedAt.getTime() !== expectedUpdatedAt.getTime()
+    ? failure("CONFLICT", "El evento cambió desde que lo abriste. Recarga para revisar la versión actual.") : null;
+}
+
+// Calcular bajo el lock: el reloj puede repetirse o retroceder.
+function nextRevision(updatedAt: Date) {
+  return new Date(Math.max(Date.now(), updatedAt.getTime() + 1));
 }
 
 // Los identificadores SQL son constantes del módulo; sólo se enlaza el UUID.
@@ -96,10 +114,15 @@ function snapshot(row: EventoRow) {
   };
 }
 
-async function audit(tx: Tx, actorEmail: string, accion: Action, before: EventoRow | null, after: EventoRow) {
+type Snapshot = ReturnType<typeof snapshot>;
+type AuditChange =
+  | { accion: "CREATE"; despues: Snapshot }
+  | { accion: "UPDATE" | "CLOSE" | "REOPEN"; antes: Snapshot; despues: Snapshot }
+  | { accion: "DELETE"; antes: Snapshot };
+
+async function audit(tx: Tx, actorEmail: string, entidadId: string, change: AuditChange) {
   await tx.auditoria.create({ data: {
-    actorEmail, modulo: "eventos", entidad: "evento_operacional", entidadId: after.id, accion,
-    ...(before ? { antes: snapshot(before) } : {}), despues: snapshot(after),
+    actorEmail, modulo: "eventos", entidad: "evento_operacional", entidadId, ...change,
   } });
 }
 
@@ -130,7 +153,7 @@ function estanqueChanges(before: EventoRow, labels: string[]) {
 }
 
 export function createEvento(db: EventoDatabase, actorEmail: string, input: EventoInput): Promise<EventoWriteResult> {
-  return transact(db, async (tx) => {
+  return transact<WriteSuccess>(db, async (tx) => {
     const invalid = validateInterval(input.inicio, input.fin) ?? await validateReferences(tx, input, null);
     if (invalid) return invalid;
     const { estanques } = input;
@@ -141,26 +164,31 @@ export function createEvento(db: EventoDatabase, actorEmail: string, input: Even
       },
       select: snapshotSelect,
     });
-    await audit(tx, actorEmail, "CREATE", null, row);
-    return { ok: true, changed: true, id: row.id, message: "Evento creado." };
+    await audit(tx, actorEmail, row.id, { accion: "CREATE", despues: snapshot(row) });
+    return { ok: true, changed: true, id: row.id, message: "Evento creado.", updatedAt: row.updatedAt };
   });
 }
 
-export function updateEvento(db: EventoDatabase, actorEmail: string, id: string, input: EventoInput): Promise<EventoWriteResult> {
-  return transact(db, async (tx) => {
+export function updateEvento(
+  db: EventoDatabase, actorEmail: string, id: string, input: EventoInput, expectedUpdatedAt: Date,
+): Promise<EventoWriteResult> {
+  return transact<WriteSuccess>(db, async (tx) => {
     const before = await lockEvento(tx, id);
     if (!before) return failure("NOT_FOUND", "El evento ya no existe.");
+    const conflict = revisionConflict(before, expectedUpdatedAt);
+    if (conflict) return conflict;
     const invalid = validateInterval(input.inicio, input.fin) ?? await validateReferences(tx, input, before);
     if (invalid) return invalid;
     const fields = eventFields(input);
     const { remove, add } = estanqueChanges(before, input.estanques);
     const scalarChanged = !compareEventData(before, fields);
     if (!scalarChanged && !remove.length && !add.length) {
-      return { ok: true, changed: false, id, message: "Sin cambios para guardar." };
+      return { ok: true, changed: false, id, message: "Sin cambios para guardar.", updatedAt: before.updatedAt };
     }
     const after = await tx.eventoOperacional.update({
       where: { id },
       data: {
+        updatedAt: nextRevision(before.updatedAt),
         ...(scalarChanged ? fields : {}),
         ...(remove.length || add.length ? { estanques: {
           ...(remove.length ? { deleteMany: { estanque: { in: remove } } } : {}),
@@ -169,29 +197,58 @@ export function updateEvento(db: EventoDatabase, actorEmail: string, id: string,
       },
       select: snapshotSelect,
     });
-    await audit(tx, actorEmail, "UPDATE", before, after);
-    return { ok: true, changed: true, id, message: "Evento actualizado." };
+    await audit(tx, actorEmail, after.id, { accion: "UPDATE", antes: snapshot(before), despues: snapshot(after) });
+    return { ok: true, changed: true, id, message: "Evento actualizado.", updatedAt: after.updatedAt };
   });
 }
 
-function changeFin(db: EventoDatabase, actorEmail: string, id: string, fin: Date | null): Promise<EventoWriteResult> {
-  return transact(db, async (tx) => {
+function changeFin(
+  db: EventoDatabase, actorEmail: string, id: string, fin: Date | null, expectedUpdatedAt: Date,
+): Promise<EventoWriteResult> {
+  return transact<WriteSuccess>(db, async (tx) => {
     const before = await lockEvento(tx, id);
     if (!before) return failure("NOT_FOUND", "El evento ya no existe.");
+    const conflict = revisionConflict(before, expectedUpdatedAt);
+    if (conflict) return conflict;
     if (fin && before.fin) return failure("INVALID_STATE", "El evento ya está cerrado.");
     if (!fin && !before.fin) return failure("INVALID_STATE", "El evento ya está abierto.");
     const invalid = validateInterval(before.inicio, fin);
     if (invalid) return invalid;
-    const after = await tx.eventoOperacional.update({ where: { id }, data: { fin }, select: snapshotSelect });
-    await audit(tx, actorEmail, fin ? "CLOSE" : "REOPEN", before, after);
-    return { ok: true, changed: true, id, message: fin ? "Evento cerrado." : "Evento reabierto." };
+    const after = await tx.eventoOperacional.update({
+      where: { id }, data: { fin, updatedAt: nextRevision(before.updatedAt) }, select: snapshotSelect,
+    });
+    await audit(tx, actorEmail, after.id, {
+      accion: fin ? "CLOSE" : "REOPEN", antes: snapshot(before), despues: snapshot(after),
+    });
+    return { ok: true, changed: true, id, message: fin ? "Evento cerrado." : "Evento reabierto.", updatedAt: after.updatedAt };
   });
 }
 
-export function closeEvento(db: EventoDatabase, actorEmail: string, id: string, fin: Date): Promise<EventoWriteResult> {
-  return changeFin(db, actorEmail, id, fin);
+export function closeEvento(
+  db: EventoDatabase, actorEmail: string, id: string, fin: Date, expectedUpdatedAt: Date,
+): Promise<EventoWriteResult> {
+  return changeFin(db, actorEmail, id, fin, expectedUpdatedAt);
 }
 
-export function reopenEvento(db: EventoDatabase, actorEmail: string, id: string): Promise<EventoWriteResult> {
-  return changeFin(db, actorEmail, id, null);
+export function reopenEvento(
+  db: EventoDatabase, actorEmail: string, id: string, expectedUpdatedAt: Date,
+): Promise<EventoWriteResult> {
+  return changeFin(db, actorEmail, id, null, expectedUpdatedAt);
+}
+
+export function deleteEvento(
+  db: EventoDatabase, actorEmail: string, id: string, expectedUpdatedAt: Date,
+): Promise<EventoDeleteResult> {
+  return transact<DeleteSuccess>(db, async (tx) => {
+    const before = await lockEvento(tx, id);
+    if (!before) return failure("NOT_FOUND", "El evento ya no existe.");
+    const conflict = revisionConflict(before, expectedUpdatedAt);
+    if (conflict) return conflict;
+
+    const antes = snapshot(before);
+    // La FK elimina únicamente los estanques del evento en la misma transacción.
+    await tx.eventoOperacional.delete({ where: { id }, select: { id: true } });
+    await audit(tx, actorEmail, before.id, { accion: "DELETE", antes });
+    return { ok: true, changed: true, id: before.id, message: "Evento eliminado." };
+  }, "delete");
 }

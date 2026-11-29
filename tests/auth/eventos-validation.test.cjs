@@ -3,8 +3,9 @@ const assert = require("node:assert/strict");
 const { moduleLoader } = require("./load-module.cjs");
 const {
   EVENTO_LIMITS, EVENTO_REFERENCIAS, parseEventoDateTime, parseEventoId,
-  validateEvento, validateCierreEvento, validateEventoFilters,
+  validateEvento, validateCierreEvento, validateEliminacionEvento, validateEventoFilters, validateExpectedUpdatedAt,
 } = moduleLoader()("src/lib/eventos/validation.ts");
+const { eventoDateInputValue, eventoDateValue } = moduleLoader()("src/lib/eventos/datetime.ts");
 
 const id = "96b516de-4cf6-454b-b558-241844258d84";
 
@@ -43,6 +44,74 @@ test("Santiago: hueco y repetición exigen offset; offsets distinguen ambas hora
   assert.equal(instant("2026-04-04T23:30-04:00"), "2026-04-05T03:30:00.000Z");
   const repeated = validateEvento(form({ inicio: "2026-04-04T23:30-03:00", fin: "2026-04-04T23:30-04:00" }));
   assert.equal(repeated.data.fin - repeated.data.inicio, 3_600_000);
+});
+
+test("edición de hora repetida conserva el instante y milisegundos solo si no cambia la hora", () => {
+  const early = eventoDateValue(new Date("2026-04-05T02:30:00.007Z"));
+  const late = eventoDateValue(new Date("2026-04-05T03:30:00.007Z"));
+  assert.equal(early.local, "2026-04-04T23:30:00.007");
+  assert.equal(late.local, early.local);
+  assert.equal(early.offset, "UTC-03:00");
+  assert.equal(late.offset, "UTC-04:00");
+  assert.equal(instant(eventoDateInputValue(early.local, "", early)), early.iso);
+  assert.equal(instant(eventoDateInputValue(late.local, "", late)), late.iso);
+  assert.equal(instant(eventoDateInputValue(late.local, "-03:00", late)), early.iso);
+  const moved = "2026-04-04T23:45:00.007";
+  assert.match(parseEventoDateTime(eventoDateInputValue(moved, "", late)).message, /ambigua.*offset/i);
+  assert.equal(instant(eventoDateInputValue(moved, "-04:00", late)), "2026-04-05T03:45:00.007Z");
+  const midnight = eventoDateValue(new Date("2026-07-15T04:00:00.000Z"));
+  assert.equal(instant(eventoDateInputValue("2026-07-15T00:00", "", midnight)), midnight.iso);
+});
+
+test("revisión requiere un único valor ISO UTC canónico con milisegundos exactos", () => {
+  const iso = "2026-07-15T13:30:00.007Z";
+  const valid = validateExpectedUpdatedAt(form({ expectedUpdatedAt: iso }));
+  assert.deepEqual(valid.errors, {});
+  assert.equal(valid.data.expectedUpdatedAt.toISOString(), iso);
+  const duplicate = form({ expectedUpdatedAt: iso });
+  duplicate.append("expectedUpdatedAt", iso);
+  for (const invalid of [
+    null, { expectedUpdatedAt: iso }, form(), duplicate,
+    ...[
+      "", `${iso}\n`, ` ${iso}`, "2026-07-15T13:30:00.007z", "2026-07-15T13:30:00.007+00:00",
+      "2026-07-15T09:30:00.007", "2026-07-15T13:30:00Z", "2026-07-15T13:30:00.07Z",
+      "2026-07-15T13:30:00.0070Z", "2026-02-30T13:30:00.007Z", "2026-07-15T24:00:00.007Z",
+      new Blob([iso]),
+    ].map((expectedUpdatedAt) => form({ expectedUpdatedAt })),
+  ]) {
+    const result = validateExpectedUpdatedAt(invalid);
+    assert.equal(result.data, undefined);
+    assert.deepEqual(Object.keys(result.errors), ["expectedUpdatedAt"]);
+  }
+});
+
+test("eliminación valida únicamente el UUID y una revisión UTC canónica", () => {
+  const iso = "2026-07-15T13:30:00.007Z";
+  const revision = (values) => {
+    const form = new FormData();
+    for (const value of values) form.append("expectedUpdatedAt", value);
+    return form;
+  };
+  const valid = revision([iso]);
+  valid.set("id", "no usar el id del formulario");
+  assert.deepEqual(validateEliminacionEvento(id.toUpperCase(), valid), {
+    data: { id, expectedUpdatedAt: new Date(iso) }, errors: {},
+  });
+
+  for (const invalid of [undefined, "", [id], { id }, id.slice(0, -1), id.replaceAll("-", ""), id.replace(/^9/, "g")]) {
+    const result = validateEliminacionEvento(invalid, valid);
+    assert.equal(result.data, undefined);
+    assert.deepEqual(Object.keys(result.errors), ["id"]);
+  }
+  const notForm = validateEliminacionEvento(id, { expectedUpdatedAt: iso });
+  assert.equal(notForm.data, undefined);
+  assert.deepEqual(Object.keys(notForm.errors), ["form"]);
+  for (const values of [[], [iso, iso], [new Blob([iso])], [`${iso}\n`], ["2026-07-15T13:30:00.007+00:00"],
+    ["2026-07-15T13:30:00Z"], ["2026-02-30T13:30:00.007Z"]]) {
+    const result = validateEliminacionEvento(id, revision(values));
+    assert.equal(result.data, undefined);
+    assert.deepEqual(Object.keys(result.errors), ["expectedUpdatedAt"]);
+  }
 });
 
 test("alta válida normaliza opcionales, UUID, observación y estanques sin perder valor textual", () => {
@@ -150,4 +219,31 @@ test("filtro de estado: valor por defecto todos y solo tres estados admitidos", 
     assert.equal(result.data, undefined, JSON.stringify(estado));
     assert.ok(result.errors.estado, JSON.stringify(estado));
   }
+});
+
+test("el tope de página no recorta el total aunque haya más resultados", async () => {
+  const { queryEventos } = moduleLoader()("src/lib/eventos/queries.ts");
+  const total = EVENTO_LIMITS.page + 1;
+  const counted = [];
+  const selected = [];
+  const db = { eventoOperacional: {
+    count: async ({ where }) => { counted.push(where); return total; },
+    findMany: async ({ where, skip, take }) => {
+      selected.push({ where, skip, take });
+      return [{ id, estanques: [] }];
+    },
+  } };
+  const filters = validateEventoFilters({ pisciculturaId: id, estado: "abierto", pageSize: "1" }).data;
+  const prior = await queryEventos(db, { ...filters, page: EVENTO_LIMITS.page - 1 });
+  const last = await queryEventos(db, { ...filters, page: EVENTO_LIMITS.page });
+  const where = { pisciculturaId: id, fin: null };
+  assert.deepEqual(counted, [where, where]);
+  assert.deepEqual(selected, [
+    { where, skip: EVENTO_LIMITS.page - 2, take: 1 },
+    { where, skip: EVENTO_LIMITS.page - 1, take: 1 },
+  ]);
+  assert.equal(prior.hasNext, true);
+  assert.equal(last.hasNext, false);
+  assert.equal(last.total, total);
+  assert.equal(last.rows.length, 1);
 });

@@ -8,10 +8,11 @@ Este registro distingue el historial indicado por el proyecto de lo comprobable 
 | Bloque 4.1: Gestión de Pisciculturas y Parámetros | Implementado técnicamente | Administración en Configuración; no es la toma rutinaria. |
 | Módulo de Auditoría | Implementado técnicamente | Consulta en la ruta de Auditoría. |
 | Bloque M.1: actualización de dependencias y seguridad | Completado según el historial del proyecto | Actualización reflejada en commits previos. |
+| Bloque M.2: actualización de Next.js | Completado | `next` y `eslint-config-next` en `16.4.6` en el manifiesto y el lockfile. |
 | Bloque 4.2: Catálogos de Eventos | **Completado**, incluida la validación manual de la interfaz confirmada por el usuario | Cinco catálogos implementados; 61/61 pruebas de autenticación y 11/11 de base de datos aprobadas, con build, TypeScript, lint y migraciones al día según el cierre del bloque. |
 | Toma operacional de Parámetros | Pendiente | Definir detalles abiertos en [Parámetros](../modulos/parametros.md) e implementar captura. |
 | Ficha de Crianza | Pendiente | Derivar desde promedios diarios de PostgreSQL. |
-| Eventos operacionales | Pendiente | Implementar captura y validar motivo/submotivo. |
+| Bloque 4.3: Eventos operacionales (4.3.1–4.3.4) | **Completado**, con validación manual en navegador confirmada por el usuario | Registro y consulta, interfaz `/eventos`, control de revisión y eliminación física auditada. El cierre de 4.3.4 reportó 116/116 pruebas aprobadas. Véase la [validación del cierre](../modulos/eventos.md#validación-del-cierre). |
 | Reportes | Requisitos pendientes de revisión | Revisar Reportes Diarios y Unificados antes de diseñar o implementar. |
 
-No se asignan números de bloque a las funcionalidades cuyo orden aún no está definido. La [documentación de módulos](../README.md#modulos) distingue requisitos confirmados y decisiones pendientes.
+No se asignan números de bloque a las funcionalidades cuyo orden aún no está definido. La [documentación de módulos](../README.md#módulos) distingue requisitos confirmados y decisiones pendientes.

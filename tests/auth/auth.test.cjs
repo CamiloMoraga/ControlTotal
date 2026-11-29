@@ -6,6 +6,8 @@ const { unstable_doesMiddlewareMatch } = require("next/experimental/testing/serv
 const { moduleLoader } = require("./load-module.cjs");
 
 const allowedEmail = "operator@example.test";
+const eventoId = "96b516de-4cf6-454b-b558-241844258d84";
+const motivoHistoricoId = "945997b0-0cf0-4133-9773-d16b4a166a65";
 const pages = ["", "parametros", "camaras", "reportes/diario", "reportes/unificado",
   "eventos", "historico", "estadisticas", "configuracion", "auditoria"];
 
@@ -32,11 +34,15 @@ function fixture(t) {
     userError: null, signInError: null, claims: { sub: "user-id" }, claimsError: null,
     signOutError: null, refresh: [], claimsThrows: false, userThrows: false,
     cleared: 0, userCalls: 0, signInCalls: [], signOutCalls: [], revalidated: [], catalogReads: [],
+    eventoReads: [], waitUser: null,
   };
+  const tx = {};
   const client = { auth: {
     getUser: async () => {
       state.userCalls++;
       if (state.userThrows) throw new Error("Auth unavailable");
+      if (state.waitUser) await state.waitUser();
+      state.eventoReads.push(["authResolved"]);
       return { data: { user: state.user }, error: state.userError };
     },
     signInWithPassword: async (input) => {
@@ -65,6 +71,35 @@ function fixture(t) {
     "@/components/auditoria/audit-filters": { AuditFiltersForm: () => null },
     "@/components/auditoria/audit-table": { AuditTable: () => null },
     "@/components/auditoria/audit-detail": { AuditDetailPanel: () => null },
+    get ["@/lib/prisma"]() {
+      state.eventoReads.push(["importPrisma"]);
+      return { prisma: { $transaction: async (callback, options) => {
+        state.eventoReads.push(["transaction", options]);
+        return callback(tx);
+      } } };
+    },
+    "@/lib/eventos/queries": {
+      queryPisciculturasFiltroEvento: async (db) => { state.eventoReads.push(["pisciculturas", db]); return []; },
+      queryEventos: async (db, filters) => {
+        state.eventoReads.push(["list", db, filters]);
+        return { rows: [], page: filters.page, pageSize: filters.pageSize, hasNext: false, total: 0 };
+      },
+      queryEventoDetalle: async (db, id) => {
+        state.eventoReads.push(["detail", db, id]);
+        return {
+          id, inicio: new Date("2026-04-05T03:30:00.007Z"), fin: null, tipo: "Falla", ocurrencias: 1,
+          updatedAt: new Date("2026-07-15T13:30:00.007Z"), piscicultura: { id: eventoId, nombre: "Centro de prueba" },
+          motivo: { id: motivoHistoricoId, nombre: "Motivo histórico", activo: false },
+          personal: null, observacion: null, valor: null, estanques: [],
+          parametro: null, categoria: null, condicion: null, area: null, submotivo: null,
+        };
+      },
+      queryCatalogosActivosEvento: async (db, ...motivo) => {
+        state.eventoReads.push(["catalogs", db, ...motivo]);
+        return { pisciculturas: [], parametros: [], categorias: [], condiciones: [], areas: [], motivos: [], submotivos: [] };
+      },
+    },
+    "@/components/eventos/evento-mutation-panel": { EventoMutationPanel: () => null },
     "@/lib/supabase/server": {
       createClient: async () => client,
       clearAuthCookies: async () => { state.cleared++; },
@@ -79,7 +114,7 @@ function fixture(t) {
       },
     } }) },
   });
-  return { state, client, load };
+  return { state, client, load, tx };
 }
 
 function form(email = allowedEmail, password = "test-only-password") {
@@ -217,6 +252,68 @@ for (const page of pages) {
     await assert.rejects(Page(props), redirectedTo("/login?reason=session"));
   });
 }
+
+test("/eventos autoriza antes de resolver filtros o importar y consultar Prisma", { timeout: 5000 }, async (t) => {
+  const { state, load, tx } = fixture(t);
+  const Page = load("src/app/(app)/eventos/page.tsx").default;
+  const raw = { detalle: eventoId, accion: "editar", estado: "abierto", page: "2" };
+
+  const started = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  state.waitUser = () => { started.resolve(); return gate.promise; };
+  const pending = Page({ searchParams: Promise.resolve(raw) });
+  try {
+    const premature = await Promise.race([pending.then(() => true), started.promise.then(() => false)]);
+    assert.equal(premature, false, "No se puede renderizar antes de verificar la sesión");
+    assert.deepEqual(state.eventoReads, [], "No se importa ni consulta Prisma mientras Auth siga pendiente");
+  } finally {
+    gate.resolve();
+  }
+  assert.ok(await pending);
+  state.waitUser = null;
+  assert.deepEqual(state.eventoReads, [
+    ["authResolved"], ["importPrisma"], ["transaction", { isolationLevel: "RepeatableRead" }],
+    ["pisciculturas", tx],
+    ["list", tx, { desde: undefined, hasta: undefined, pisciculturaId: undefined, estado: "abierto", page: 2, pageSize: 25 }],
+    ["detail", tx, eventoId], ["catalogs", tx, motivoHistoricoId],
+  ]);
+
+  const deniedProps = { searchParams: { get then() {
+    state.eventoReads.push(["searchParams"]);
+    return (resolve) => resolve(raw);
+  } } };
+  for (const [user, userError, reason] of [
+    [{ email: "other@example.test" }, null, "denied"],
+    [null, { name: "AuthSessionMissingError" }, "session"],
+    [null, { status: 503 }, "unavailable"],
+  ]) {
+    state.eventoReads.length = 0;
+    state.user = user;
+    state.userError = userError;
+    await assert.rejects(Page(deniedProps), redirectedTo(`/login?reason=${reason}`));
+    assert.deepEqual(state.eventoReads, [["authResolved"]]);
+  }
+});
+
+test("/eventos limita las lecturas al panel y evita consultas con filtros inválidos", async (t) => {
+  const { state, load, tx } = fixture(t);
+  const Page = load("src/app/(app)/eventos/page.tsx").default;
+  const list = ["list", tx, { desde: undefined, hasta: undefined, pisciculturaId: undefined, estado: "todos", page: 1, pageSize: 25 }];
+  for (const [raw, reads] of [
+    [{}, [list]],
+    [{ detalle: eventoId }, [list, ["detail", tx, eventoId]]],
+    [{ detalle: eventoId, accion: "cerrar" }, [list, ["detail", tx, eventoId]]],
+    [{ accion: "nuevo" }, [list, ["catalogs", tx]]],
+    [{ detalle: ["duplicado", eventoId], accion: "editar" }, [list]],
+    [{ detalle: eventoId, accion: "editar", page: "10001" }, []],
+  ]) {
+    state.eventoReads.length = 0;
+    assert.ok(await Page({ searchParams: Promise.resolve(raw) }));
+    assert.deepEqual(state.eventoReads, [
+      ["authResolved"], ["importPrisma"], ["transaction", { isolationLevel: "RepeatableRead" }], ["pisciculturas", tx], ...reads,
+    ], JSON.stringify(raw));
+  }
+});
 
 test("/configuracion autoriza antes de consultar catálogos de eventos", async (t) => {
   const { state, load } = fixture(t);

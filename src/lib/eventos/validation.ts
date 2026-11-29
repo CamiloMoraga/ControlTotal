@@ -33,7 +33,7 @@ export type EventoFilters = {
   page: number;
   pageSize: number;
 };
-type Field = keyof EventoInput | keyof EventoFilters | "id" | "form";
+type Field = keyof EventoInput | keyof EventoFilters | "expectedUpdatedAt" | "id" | "form";
 export type EventoFieldErrors = Partial<Record<Field, string>>;
 type Validation<T> = { data: T; errors: EventoFieldErrors } | { data?: never; errors: EventoFieldErrors };
 
@@ -41,6 +41,29 @@ export function parseEventoId(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const id = value.trim();
   return UUID_PATTERN.test(id) ? id.toLowerCase() : null;
+}
+
+const revisionIso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+export function validateExpectedUpdatedAt(form: unknown): Validation<{ expectedUpdatedAt: Date }> {
+  const values = form instanceof FormData ? form.getAll("expectedUpdatedAt") : [];
+  const [value] = values;
+  if (values.length === 1 && typeof value === "string" && revisionIso.test(value)) {
+    const expectedUpdatedAt = new Date(value);
+    if (Number.isFinite(expectedUpdatedAt.getTime()) && expectedUpdatedAt.toISOString() === value) {
+      return { data: { expectedUpdatedAt }, errors: {} };
+    }
+  }
+  return { errors: { expectedUpdatedAt: "La revisión del evento falta o no es válida. Recarga el evento e inténtalo nuevamente." } };
+}
+
+export function validateEliminacionEvento(id: unknown, form: unknown): Validation<{ id: string; expectedUpdatedAt: Date }> {
+  const eventoId = parseEventoId(id);
+  if (!eventoId) return { errors: { id: "Identificador de evento inválido." } };
+  if (!(form instanceof FormData)) return { errors: { form: "Formulario inválido." } };
+  const revision = validateExpectedUpdatedAt(form);
+  if (!revision.data) return { errors: revision.errors };
+  return { data: { id: eventoId, ...revision.data }, errors: {} };
 }
 
 const datetime = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d)(?:\.(\d{1,3}))?)?(Z|[+-]\d\d:\d\d)?$/;
