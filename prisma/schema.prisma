@@ -232,9 +232,7 @@ model ReporteUnificadoPiscicultura {
 /// Una sola fila por evento, aunque abarque varios reportes o días.
 /// Los reportes lo obtendrán por intersección temporal, sin copiarlo:
 /// inicio < ventana.fin AND (fin IS NULL OR fin > ventana.inicio).
-/// La aplicación validará motivoId == submotivo.motivoId cuando corresponda;
-/// no se introducen triggers ni una relación compuesta para esa consistencia.
-/// Bloque 2.3: agregar manualmente CHECK (fin IS NULL OR fin > inicio).
+/// SQL exige fin > inicio si hay fin, ocurrencias >= 1 y motivo si hay submotivo.
 model EventoOperacional {
   id              String    @id @default(uuid()) @db.Uuid
   pisciculturaId  String    @map("piscicultura_id") @db.Uuid
@@ -242,6 +240,7 @@ model EventoOperacional {
   inicio          DateTime  @db.Timestamptz(3)
   fin             DateTime? @db.Timestamptz(3)
   personal        String?   @db.Text
+  observacion     String?   @db.Text
   ocurrencias     Int       @default(1)
   /// Texto libre hasta confirmar un catálogo estable en los casos de uso.
   tipo            String?
@@ -259,7 +258,7 @@ model EventoOperacional {
   piscicultura  Piscicultura      @relation(fields: [pisciculturaId], references: [id], onDelete: Restrict)
   reporteOrigen ReporteUnificado? @relation(fields: [reporteOrigenId], references: [id], onDelete: Restrict)
   motivo        MotivoEvento?     @relation(fields: [motivoId], references: [id], onDelete: Restrict)
-  submotivo     SubmotivoEvento?  @relation(fields: [submotivoId], references: [id], onDelete: Restrict)
+  submotivo     SubmotivoEvento?  @relation(fields: [submotivoId, motivoId], references: [id, motivoId], onDelete: Restrict, onUpdate: Restrict, map: "evento_operacional_submotivo_id_motivo_id_fkey")
   categoria     CategoriaEvento?  @relation(fields: [categoriaId], references: [id], onDelete: Restrict)
   parametro     Parametro?        @relation(fields: [parametroId], references: [id], onDelete: Restrict)
   condicion     CondicionEvento?  @relation(fields: [condicionId], references: [id], onDelete: Restrict)
@@ -348,6 +347,7 @@ model SubmotivoEvento {
   eventos EventoOperacional[]
 
   @@unique([motivoId, nombre])
+  @@unique([id, motivoId], map: "submotivo_evento_id_motivo_id_key")
   @@map("submotivo_evento")
 }
 

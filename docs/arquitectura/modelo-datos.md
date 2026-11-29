@@ -29,7 +29,7 @@ erDiagram
     SubmotivoEvento o|--o{ EventoOperacional : clasifica
 ```
 
-Las referencias de `EventoOperacional` a parámetros y catálogos son opcionales. `EventoEstanque` usa clave compuesta `eventoId` y `estanque`. Las dos referencias a motivo y submotivo son independientes: todavía no garantizan su correspondencia; véase [Eventos](../modulos/eventos.md).
+Las referencias de `EventoOperacional` a parámetros y catálogos son opcionales. `EventoEstanque` usa clave compuesta `eventoId` y `estanque`. La FK de motivo es individual y la de submotivo usa `(submotivoId, motivoId)` para garantizar la pertenencia; un `CHECK` exige motivo si hay submotivo. La actividad de las nuevas referencias se comprueba en el servicio; véase [Eventos](../modulos/eventos.md).
 
 ## Reportes
 

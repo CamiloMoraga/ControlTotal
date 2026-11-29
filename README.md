@@ -140,14 +140,11 @@ ventanas usan `America/Santiago` y el runner nativo de Node con `tsx`; no
 requieren la base. Ningún fixture se confirma y se conservan los registros
 preexistentes. No usar `prisma migrate reset` ni eliminar el volumen Docker.
 
-La combinación `motivoId`/`submotivoId` actualmente sólo tiene claves foráneas
-independientes: PostgreSQL acepta un submotivo de otro motivo o un submotivo sin
-motivo. Antes de crear el módulo Eventos, conviene imponer una clave foránea
-compuesta `(submotivo_id, motivo_id)` hacia una clave única de
-`submotivo_evento(id, motivo_id)` y un `CHECK` que exija motivo cuando haya
-submotivo. Esto protege también escrituras ajenas al servicio. La alternativa
-de validarlo sólo en el servicio es más simple al inicio, pero permite
-inconsistencias desde SQL, scripts u otros clientes.
+La migración `20261128120000_evento_operacional_integridad` protege la combinación
+`motivoId`/`submotivoId` con una clave foránea compuesta hacia
+`submotivo_evento(id, motivo_id)` y un `CHECK` que exige motivo si hay submotivo.
+La actividad de las referencias nuevas se valida en el servicio; las referencias
+inactivas históricas siguen visibles y se pueden conservar.
 
 ## Supabase Auth e inicio de sesión local
 

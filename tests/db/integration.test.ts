@@ -105,13 +105,21 @@ test("PostgreSQL local y relaciones Prisma: todas las escrituras se revierten", 
         assert.equal(await tx.incidenciaCamara.count({ where: { camaraId: camera.id } }), 3);
         await expectConstraint(tx, () => tx.camara.delete({ where: { id: camera.id } }), ["P2003", "23503"]);
       });
-      const failedCamera = `DB_TEST_${randomUUID()}`;
-      await assert.rejects(db.$transaction(async (tx) => {
-        const camera = await tx.camara.create({ data: { pisciculturaId: pic1.id, nombre: failedCamera } });
-        await tx.incidenciaCamara.create({ data: { camaraId: camera.id, tipo: "FALLA", inicio: new Date() } });
-        await tx.incidenciaCamara.create({ data: { camaraId: camera.id, tipo: "FALLA", inicio: new Date() } });
-      }));
-      assert.equal(await db.camara.count({ where: { nombre: failedCamera } }), 0);
+      const camaraId = randomUUID();
+      // Dejar escapar el error de la BD; si el índice falta, withRollback igual revierte los fixtures.
+      await assert.rejects(withRollback(db, async (tx) => {
+        await tx.camara.create({ data: { id: camaraId, pisciculturaId: pic1.id, nombre: `DB_TEST_${camaraId}` } });
+        await tx.incidenciaCamara.create({ data: { camaraId, tipo: "FALLA", inicio: new Date() } });
+        await tx.incidenciaCamara.create({ data: { camaraId, tipo: "FALLA", inicio: new Date() } });
+      }), (error: unknown) => {
+        const actual = error as { code?: string; meta?: {
+          driverAdapterError?: { cause?: { constraint?: { index?: string } } };
+        } };
+        return actual?.code === "P2002"
+          && actual.meta?.driverAdapterError?.cause?.constraint?.index === "incidencia_camara_una_abierta";
+      }, "La segunda incidencia abierta debe infringir el índice parcial de la cámara");
+      assert.equal(await db.camara.count({ where: { id: camaraId } }), 0);
+      assert.equal(await db.incidenciaCamara.count({ where: { camaraId } }), 0);
     });
 
     await t.test("C: reporte diario, FK, unicidad y cascade", async () => {
@@ -189,11 +197,14 @@ test("PostgreSQL local y relaciones Prisma: todas las escrituras se revierten", 
         await expectConstraint(tx, () => tx.eventoOperacional.create({ data: {
           pisciculturaId: randomUUID(), inicio: start,
         } }), ["P2003", "23503"]);
-        for (const field of ["motivoId", "submotivoId", "categoriaId", "parametroId", "condicionId", "areaId"] as const) {
+        for (const field of ["motivoId", "categoriaId", "parametroId", "condicionId", "areaId"] as const) {
           await expectConstraint(tx, () => tx.eventoOperacional.create({ data: {
             pisciculturaId: pic1.id, inicio: start, [field]: randomUUID(),
           } }), ["P2003", "23503"]);
         }
+        await expectConstraint(tx, () => tx.eventoOperacional.create({ data: {
+          pisciculturaId: pic1.id, inicio: start, motivoId: motivoA.id, submotivoId: randomUUID(),
+        } }), ["P2003", "23503"]);
         await expectConstraint(tx, () => tx.eventoEstanque.create({ data: {
           eventoId: event.id, estanque: "35",
         } }), ["P2002", "23505"]);
@@ -206,19 +217,22 @@ test("PostgreSQL local y relaciones Prisma: todas las escrituras se revierten", 
             inicio: { lt: first.end }, OR: [{ fin: null }, { fin: { gt: first.start } }],
           } }), 0);
         }
-        // Current schema validates both FKs independently, but accepts a mismatched pair.
-        const mismatched = await tx.eventoOperacional.create({ data: {
+        await expectConstraint(tx, () => tx.eventoOperacional.create({ data: {
           pisciculturaId: pic1.id, inicio: start, motivoId: motivoB.id, submotivoId: submotivo.id,
-        } });
-        assert.equal(mismatched.motivoId, motivoB.id);
-        const submotivoOnly = await tx.eventoOperacional.create({ data: {
-          pisciculturaId: pic1.id, inicio: start, submotivoId: submotivo.id,
-        } });
-        assert.equal(submotivoOnly.motivoId, null);
-        await expectConstraint(tx, () => tx.motivoEvento.delete({ where: { id: motivoB.id } }), ["P2003", "23503"]);
-        await tx.eventoOperacional.update({ where: { id: mismatched.id }, data: { reporteOrigenId: report.id } });
+        } }), ["P2003", "23503"]);
+        await expectConstraint(tx, () => tx.$executeRaw`
+          UPDATE evento_operacional SET motivo_id = NULL WHERE id = ${event.id}::uuid`, ["23514"]);
+        for (const ocurrencias of [0, -1]) {
+          await expectConstraint(tx, () => tx.$executeRaw`
+            UPDATE evento_operacional SET ocurrencias = ${ocurrencias}::int WHERE id = ${event.id}::uuid`, ["23514"]);
+        }
+        await expectConstraint(tx, () => tx.submotivoEvento.update({
+          where: { id: submotivo.id }, data: { motivoId: motivoB.id },
+        }), ["P2003", "23503"]);
+        await expectConstraint(tx, () => tx.motivoEvento.delete({ where: { id: motivoA.id } }), ["P2003", "23503"]);
+        await tx.eventoOperacional.update({ where: { id: event.id }, data: { reporteOrigenId: report.id } });
         await expectConstraint(tx, () => tx.reporteUnificado.delete({ where: { id: report.id } }), ["P2003", "23503"]);
-        await tx.eventoOperacional.update({ where: { id: mismatched.id }, data: { reporteOrigenId: null } });
+        await tx.eventoOperacional.update({ where: { id: event.id }, data: { reporteOrigenId: null } });
         await tx.eventoOperacional.delete({ where: { id: event.id } });
         assert.equal(await tx.eventoEstanque.count({ where: { eventoId: event.id } }), 0);
         await tx.reporteUnificado.delete({ where: { id: report.id } });
@@ -227,6 +241,7 @@ test("PostgreSQL local y relaciones Prisma: todas las escrituras se revierten", 
     });
 
     const after = await snapshot(db);
+    assert.equal(Object.keys(before).length, 19);
     assert.deepEqual(after, before, "Las pruebas alteraron datos persistentes");
     console.log(`Conteos finales idénticos en las ${Object.keys(before).length} tablas`);
     console.log(JSON.stringify(after));

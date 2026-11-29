@@ -11,12 +11,15 @@ const tables = ["piscicultura", "parametro", "jornada_parametros", "muestra_para
 export function assertLocalTestDatabase() {
   const value = process.env.DATABASE_URL;
   assert.ok(value, "Falta DATABASE_URL para test:db");
-  const url = new URL(value);
-  assert.ok(["localhost", "127.0.0.1", "::1"].includes(url.hostname)
+  const url = URL.parse(value);
+  assert.ok(url
+    && ["postgresql:", "postgres:"].includes(url.protocol)
+    && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
     && url.port === "5434" && url.pathname === "/controltotal_dev"
-    && (url.searchParams.get("schema") ?? "public") === "public"
-    && !url.searchParams.has("sslmode"),
-  "test:db sólo admite PostgreSQL local controltotal_dev en puerto 5434, schema public y sin SSL");
+    && !url.href.includes("#")
+    && (url.searchParams.size === 0
+      || (url.searchParams.size === 1 && url.searchParams.get("schema") === "public")),
+  "test:db sólo admite PostgreSQL local controltotal_dev en puerto 5434, con schema=public como único parámetro opcional");
 }
 
 export function testClient() {
