@@ -10,9 +10,10 @@ Este registro distingue el historial indicado por el proyecto de lo comprobable 
 | Bloque M.1: actualización de dependencias y seguridad | Completado según el historial del proyecto | Actualización reflejada en commits previos. |
 | Bloque M.2: actualización de Next.js | Completado | `next` y `eslint-config-next` en `16.4.6` en el manifiesto y el lockfile. |
 | Bloque 4.2: Catálogos de Eventos | **Completado**, incluida la validación manual de la interfaz confirmada por el usuario | Cinco catálogos implementados; 61/61 pruebas de autenticación y 11/11 de base de datos aprobadas, con build, TypeScript, lint y migraciones al día según el cierre del bloque. |
-| Toma operacional de Parámetros | Pendiente | Definir detalles abiertos en [Parámetros](../modulos/parametros.md) e implementar captura. |
-| Ficha de Crianza | Pendiente | Derivar desde promedios diarios de PostgreSQL. |
 | Bloque 4.3: Eventos operacionales (4.3.1–4.3.4) | **Completado**, con validación manual en navegador confirmada por el usuario | Registro y consulta, interfaz `/eventos`, control de revisión y eliminación física auditada. El cierre de 4.3.4 reportó 116/116 pruebas aprobadas. Véase la [validación del cierre](../modulos/eventos.md#validación-del-cierre). |
+| Bloque 4.4.1: backend de Parámetros y Ficha de Crianza | Implementado técnicamente; QA de cierre pendiente | Validación, consultas, acciones, revisiones y cálculo en PostgreSQL/servidor según [Parámetros](../modulos/parametros.md) y [Ficha de Crianza](../modulos/ficha-crianza.md). Sin cambios de esquema. |
+| Bloque 4.4.2: interfaz de Toma de Parámetros | Implementado técnicamente; QA de cierre pendiente | Registro diario y navegación en `/parametros`, sobre el contrato de 4.4.1. Véase [Interfaz de 4.4.2](../modulos/parametros.md#interfaz-de-442). |
+| Bloque 4.4.3: interfaz de Ficha de Crianza | Pendiente | La ruta protegida `/parametros/ficha-crianza` es informativa; quedan visualización, navegación semanal y exportaciones. |
 | Reportes | Requisitos pendientes de revisión | Revisar Reportes Diarios y Unificados antes de diseñar o implementar. |
 | Dashboard Operacional | Pendiente | Bloque futuro; [diseño funcional y visual](../modulos/dashboard.md) aprobado, sin implementación. |
 

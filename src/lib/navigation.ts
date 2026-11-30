@@ -53,6 +53,11 @@ export const modules = {
 
 export type ModuleId = keyof typeof modules;
 
+export const parametrosNavigation = [
+  { href: modules.parametros.href, label: "Registro diario", title: "Parámetros · Registro diario" },
+  { href: "/parametros/ficha-crianza", label: "Ficha de Crianza", title: "Parámetros · Ficha de Crianza" },
+] as const;
+
 export const navigationGroups = [
   { title: "Operación", items: ["inicio", "parametros", "camaras"] },
   { title: "Reportes", items: ["diario", "unificado", "eventos"] },
@@ -64,5 +69,6 @@ export const navigationGroups = [
 }>;
 
 export function getCurrentModule(pathname: string) {
-  return Object.values(modules).find((item) => item.href === pathname);
+  return parametrosNavigation.find((item) => item.href === pathname)
+    ?? Object.values(modules).find((item) => item.href === pathname);
 }
