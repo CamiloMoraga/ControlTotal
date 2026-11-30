@@ -1,9 +1,10 @@
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import {
-  CODIGOS, DERIVADOS_DE_FRY, SANTA_JUANA, configuracionPredeterminada, puntoDeFamilia, type ConfiguracionParametros,
+  CODIGOS, DERIVADOS_DE_FRY, HORAS, SANTA_JUANA, configuracionPredeterminada, puntoDeFamilia, type ConfiguracionParametros,
 } from "./constants";
 import { calcularDia, calcularSemana } from "./calculations";
 import { fechaCivil, horaCivil, hoySantiago, parseFechaCivil, semanaCivil } from "./dates";
+import { ORDEN_PARAMETROS_FICHA, ordenarParametrosFicha } from "./ficha";
 import {
   failure, parseConfiguracionPersistida, validateFecha, validateSemana, type ParametrosFailure, type Validation,
 } from "./validation";
@@ -94,7 +95,7 @@ export async function queryJornadaParametros(db: Reader, centro: CentroRutina, f
 }
 
 export async function queryFichaCrianzaSemanal(
-  db: Pick<Reader, "piscicultura" | "jornadaParametros">, semana: Date | ReturnType<typeof semanaCivil>,
+  db: Reader, semana: Date | ReturnType<typeof semanaCivil>,
 ) {
   const centro = await resolverSantaJuana(db);
   if (!centro) return centroNoEncontrado();
@@ -103,21 +104,41 @@ export async function queryFichaCrianzaSemanal(
   const ultimaFecha = parseFechaCivil(fechaCivil(periodo.domingo)) ?? new Date("9999-12-31T00:00:00.000Z");
   const jornadas = await db.jornadaParametros.findMany({
     where: { pisciculturaId: centro.id, fecha: { gte: periodo.lunes, lte: ultimaFecha } },
-    select: { fecha: true, muestras: jornadaSelect.muestras },
+    select: { fecha: true, responsable: true, muestras: jornadaSelect.muestras },
   });
-  const porFecha = new Map(jornadas.map((jornada) => [fechaCivil(jornada.fecha), serializarMuestras(jornada.muestras)]));
+  const catalogoRutina = await db.parametro.findMany({
+    where: { codigo: { in: [...CODIGOS] } }, select: parametroSelect,
+  });
+  const parametroPorCodigo = new Map(catalogoRutina.map((parametro) => [parametro.codigo, parametro]));
+  const catalogo = ORDEN_PARAMETROS_FICHA.flatMap((codigo) => {
+    const parametro = parametroPorCodigo.get(codigo);
+    return parametro ? [{ ...parametro, codigo }] : [];
+  });
+  const codigosFaltantes = ORDEN_PARAMETROS_FICHA.filter((codigo) => !parametroPorCodigo.has(codigo));
+  const porFecha = new Map(jornadas.map((jornada) => [fechaCivil(jornada.fecha), jornada]));
   const dias = periodo.fechas.map((date) => {
     const fecha = fechaCivil(date);
-    return { fecha, muestras: porFecha.get(fecha) ?? [] };
+    const jornada = porFecha.get(fecha);
+    const muestras = serializarMuestras(jornada?.muestras ?? []);
+    const fa = new Set(muestras.filter(({ flujoAbierto }) => flujoAbierto === true).map(({ hora }) => hora));
+    return { muestras, metadata: {
+      fecha, responsable: jornada?.responsable ?? null,
+      tieneJornada: jornada !== undefined,
+      tieneRegistro: fa.size > 0 || muestras.some(({ mediciones }) => mediciones.length > 0),
+      horasFlujoAbierto: HORAS.filter((hora) => fa.has(hora)),
+    } };
   });
+  const sistemas = calcularSemana(dias.map(({ metadata, muestras }) => ({ fecha: metadata.fecha, muestras })))
+    .map(({ sistema, parametros }) => ({ sistema, parametros: ordenarParametrosFicha(parametros) }));
   return { ok: true as const, data: {
     centro, lunes: fechaCivil(periodo.lunes), domingo: fechaCivil(periodo.domingo),
-    anterior: periodo.anterior, siguiente: periodo.siguiente, fechas: dias.map((dia) => dia.fecha),
-    sistemas: calcularSemana(dias),
+    anterior: periodo.anterior, siguiente: periodo.siguiente, fechas: dias.map(({ metadata }) => metadata.fecha),
+    sistemas, dias: dias.map(({ metadata }) => metadata), catalogo, codigosFaltantes,
   } };
 }
 
 export type JornadaParametrosDia = Awaited<ReturnType<typeof queryJornadaParametros>>;
+export type FichaCrianzaSemanal = Extract<Awaited<ReturnType<typeof queryFichaCrianzaSemanal>>, { ok: true }>["data"];
 
 const coherentRead = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead };
 

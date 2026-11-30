@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
   const isLogin = request.nextUrl.pathname === "/login";
+  const isFichaCsv = request.nextUrl.pathname === "/api/parametros/ficha-crianza/csv";
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   let hasClaims = false;
@@ -35,8 +36,14 @@ export async function updateSession(request: NextRequest) {
     reason = "unavailable";
   }
 
+  // GET y HEAD reciben el no-store exacto del handler; Next resuelve los demás métodos.
+  if (isFichaCsv && (request.method === "GET" || request.method === "HEAD")) {
+    response.headers.delete("Cache-Control");
+    return response;
+  }
+
   // Login decides using getUser(), never claims alone: avoids stale-account loops.
-  if (!hasClaims && !isLogin) {
+  if (!hasClaims && !isLogin && !isFichaCsv) {
     const destination = request.nextUrl.clone();
     destination.pathname = "/login";
     destination.search = "";

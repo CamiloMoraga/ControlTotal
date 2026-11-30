@@ -2,6 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createElement, isValidElement } = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
+const jsxRuntime = require("react/jsx-runtime");
 const { moduleLoader } = require("./load-module.cjs");
 
 const registro = "/parametros";
@@ -10,12 +11,21 @@ const fecha = "2028-02-29";
 const raw = { fecha, sistema: "SMOLT_2" };
 const link = ({ prefetch, ...props }) => createElement("a", props);
 
-function fixture({ deny, result = { ok: true, data: { fecha, updatedAt: null } } } = {}) {
+function fixture({ deny, result = { ok: true, data: { fecha, updatedAt: null } },
+  semana, params = raw, inspeccionarJsx } = {}) {
   const events = [];
   const reads = [];
   const prisma = {};
   const load = moduleLoader({
     "next/link": link,
+    "next/navigation": { useRouter: () => ({ push() {}, refresh() {} }) },
+    ...(inspeccionarJsx && { "react/jsx-runtime": {
+      ...jsxRuntime,
+      ...Object.fromEntries(["jsx", "jsxs"].map((metodo) => [metodo, (tipo, props, key) => {
+        inspeccionarJsx(props.children);
+        return jsxRuntime[metodo](tipo, props, key);
+      }])),
+    } }),
     "next/dynamic": () => ({ search, lectura }) => {
       events.push("registro");
       reads.push({ search, lectura });
@@ -42,6 +52,11 @@ function fixture({ deny, result = { ok: true, data: { fecha, updatedAt: null } }
           if (result instanceof Error) throw result;
           return result;
         },
+        getFichaCrianzaSemanal: async (db, date) => {
+          events.push(["semana", db, date]);
+          if (semana instanceof Error) throw semana;
+          return typeof semana === "function" ? semana(date) : semana;
+        },
       };
     },
   });
@@ -49,7 +64,7 @@ function fixture({ deny, result = { ok: true, data: { fecha, updatedAt: null } }
   return {
     events, prisma, reads,
     page: (path) => load(`src/app/(app)${path}/page.tsx`),
-    search: { then(resolve) { events.push("search"); resolve(raw); } },
+    search: { then(resolve) { events.push("search"); resolve(params); } },
   };
 }
 
@@ -85,19 +100,152 @@ test("registro entrega un error seguro ante excepciones de lectura", async () =>
   assert.equal(reads[0].lectura.dia, undefined);
 });
 
-test("ficha autorizada es informativa, no lee DB y conserva fecha y sistema al volver", async () => {
-  const { events, page, search } = fixture();
+function semanaFixture(anchor, { conDatos = false, soloFA = false, activa = true, faltantes = [] } = {}) {
+  const load = moduleLoader();
+  const { fechaCivil, parseFechaCivil, semanaCivil } = load("src/lib/parametros-rutina/dates.ts");
+  const { calcularSemana } = load("src/lib/parametros-rutina/calculations.ts");
+  const { ordenarParametrosFicha } = load("src/lib/parametros-rutina/ficha.ts");
+  const periodo = semanaCivil(parseFechaCivil(anchor));
+  const fechas = periodo.fechas.map(fechaCivil);
+  const flujos = [
+    { sistema: "ONGROWING", hora: "00:00", flujoAbierto: true, mediciones: [] },
+    { sistema: "ONGROWING", hora: "04:00", flujoAbierto: true, mediciones: [] },
+  ];
+  const lecturas = soloFA ? flujos : [
+    { sistema: "FRY", hora: "00:00", flujoAbierto: null, mediciones: [
+      { codigo: "TEMP", punto: "GENERAL", valor: "0" }, { codigo: "O2", punto: "F1", valor: "8" },
+    ] },
+    ...flujos,
+  ];
+  return { ok: true, data: {
+    centro: { id: "id-centro-no-publicar", activa },
+    lunes: fechaCivil(periodo.lunes), domingo: fechaCivil(periodo.domingo), fechas,
+    anterior: periodo.anterior, siguiente: periodo.siguiente,
+    dias: fechas.map((fecha, i) => ({
+      fecha, responsable: conDatos && i === 1 ? "Ana <turno>" : null,
+      tieneJornada: conDatos && [0, 1].includes(i), tieneRegistro: conDatos && i === 1,
+      horasFlujoAbierto: conDatos && i === 1 ? ["00:00", "04:00"] : [],
+    })),
+    sistemas: calcularSemana(fechas.map((fecha, i) => ({ fecha, muestras: conDatos && i === 1 ? lecturas : [] })))
+      .map(({ sistema, parametros }) => ({ sistema, parametros: ordenarParametrosFicha(parametros) })),
+    catalogo: [{ codigo: "O2", unidad: "mg/L" }, { codigo: "CO2", unidad: "ppm" }],
+    codigosFaltantes: faltantes,
+  } };
+}
+
+function enlaceFicha(html, label) {
+  const href = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)]
+    .find(([, , texto]) => texto === label)?.[1].match(/\bhref="([^"]+)"/)?.[1];
+  assert.ok(href, label);
+  return href.replaceAll("&amp;", "&");
+}
+
+test("ficha autorizada: render real, 19 filas por sistema, semana completa y anexo colapsado sin avisos React", async (t) => {
+  const errores = t.mock.method(console, "error", () => {});
+  const avisos = t.mock.method(console, "warn", () => {});
+  const gruposDinamicos = [];
+  const { events, page, prisma, search } = fixture({
+    semana: semanaFixture(fecha, { conDatos: true, activa: false, faltantes: ["SALINIDAD"] }),
+    inspeccionarJsx: (children) => {
+      if (Array.isArray(children)) {
+        // React SSR no avisa necesariamente por claves duplicadas; inspeccionar cada lista dinámica.
+        gruposDinamicos.push(...children.filter(Array.isArray).map((items) => items.filter(isValidElement)));
+        if (children.every(isValidElement)) gruposDinamicos.push(children);
+      }
+    },
+  });
   const route = page(ficha);
-  const html = renderToStaticMarkup(await route.default({ searchParams: search }));
-  assert.deepEqual(events, ["auth", "autorizado", "search"]);
-  assert.match(html, /<h1\b[^>]*>Ficha de Crianza<\/h1>/);
-  assert.match(html, /Vista semanal pendiente/);
-  const href = html.match(/<a\b[^>]*href="([^"]+)"[^>]*>Volver al registro diario<\/a>/)?.[1];
-  assert.ok(href);
-  const url = new URL(href.replaceAll("&amp;", "&"), "https://example.invalid");
-  assert.equal(url.pathname, registro);
-  assert.deepEqual([...url.searchParams], Object.entries(raw));
+  const vista = await route.default({ searchParams: search });
+  assert.deepEqual(events, ["auth", "autorizado", "search", "prisma", "consultas", ["semana", prisma, fecha]]);
+  assert.equal(vista.props.ficha.centro, undefined);
+  const html = renderToStaticMarkup(vista);
+  const heading = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1];
+  assert.match(heading ?? "", />Ficha de Crianza · Santa Juana<\/span>/);
+  assert.match(heading ?? "", />Control Total · Ficha de Crianza Semanal · Santa Juana<\/span>/);
+  assert.match(html, /Lunes 28\/02\/2028 – Domingo 05\/03\/2028/);
+  const resumen = html.match(/<table class="ficha-tabla ficha-resumen">([\s\S]*?)<\/table>/)[1];
+  const grupos = [...resumen.matchAll(/<tbody>([\s\S]*?)<\/tbody>/g)].map(([, cuerpo]) => cuerpo);
+  assert.deepEqual(grupos.map((cuerpo) => cuerpo.match(/scope="rowgroup"[^>]*>([^<]*)<\/th>/)[1]),
+    ["Hatchery", "Fry", "Ongrowing", "Smolt 1", "Smolt 2"]);
+  assert.deepEqual(grupos.map((cuerpo) => [...cuerpo.matchAll(/<tr\b/g)].length), [3, 4, 4, 4, 4]);
+  assert.doesNotMatch(grupos[0], /Salinidad/);
+  assert.doesNotMatch(html, /CO2|Carbono|ppm|id-centro-no-publicar/);
+  assert.deepEqual([...resumen.matchAll(/aria-label="Registro diario: ([^"]+)"/g)].map(([, label]) => label.replace(/, hoy$/, "")), [
+    "Lunes 28/02/2028", "Martes 29/02/2028", "Miércoles 01/03/2028", "Jueves 02/03/2028",
+    "Viernes 03/03/2028", "Sábado 04/03/2028", "Domingo 05/03/2028",
+  ]);
+  assert.match(resumen, /href="\/parametros\?fecha=2028-03-05&amp;sistema=SMOLT_2"/);
+  assert.match(grupos[1], />0\.0<\/span>.*1\/6/);
+  assert.match(resumen, /—<\/span><span class="sr-only">Sin dato<\/span>/);
+  assert.equal([...resumen.matchAll(/>FA<\/abbr>/g)].length, 1);
+  assert.match(resumen, /Flujo abierto en 2 de 6 horarios/);
+  assert.match(html, /Santa Juana está inactiva/);
+  assert.match(html, /Faltan códigos en el catálogo: SALINIDAD/);
+  const control = html.match(/aria-expanded="false" aria-controls="([^"]+)"[^>]*>Ver detalle horario/);
+  assert.ok(control);
+  const anexo = html.slice(html.indexOf(`<section id="${control[1]}"`));
+  assert.match(anexo, /data-abierto="false" data-vacio="false"/);
+  assert.match(anexo, /Responsable: Ana &lt;turno&gt;/);
+  assert.equal([...anexo.matchAll(/<table\b/g)].length, 5);
+  for (const [, cuerpo] of anexo.matchAll(/<tbody>([\s\S]*?)<\/tbody>/g)) {
+    assert.deepEqual([...cuerpo.matchAll(/<th scope="row">([^<]+)<\/th>/g)].map(([, hora]) => hora),
+      ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00"]);
+  }
+  assert.match(anexo, /Sí · FA/);
+  assert.match(anexo, /· Fry/);
+  assert.equal(enlaceFicha(html, "Volver al registro diario"), `${registro}?fecha=${fecha}&sistema=SMOLT_2`);
+  assert.equal(enlaceFicha(html, "Semana anterior"), `${ficha}?fecha=2028-02-21&sistema=SMOLT_2`);
+  assert.equal(enlaceFicha(html, "Semana siguiente"), `${ficha}?fecha=2028-03-06&sistema=SMOLT_2`);
+  assert.equal(enlaceFicha(html, "Semana actual"), `${ficha}?fecha=${vista.props.hoy}&sistema=SMOLT_2`);
+  assert.equal(enlaceFicha(html, "Exportar CSV (Excel)"), `/api${ficha}/csv?fecha=${fecha}`);
   assert.equal(route.metadata.title, "Parámetros · Ficha de Crianza | Control Total");
+  const conClaves = gruposDinamicos.map((nodos) => nodos.map((nodo) => nodo.key).filter((key) => key !== null));
+  assert.ok(conClaves.some((claves) => claves.length === 7), "debe inspeccionar la lista real de los siete días");
+  for (const claves of conClaves) assert.equal(new Set(claves).size, claves.length, claves.join(", "));
+  assert.deepEqual(errores.mock.calls.map(({ arguments: args }) => args), []);
+  assert.deepEqual(avisos.mock.calls.map(({ arguments: args }) => args), []);
+});
+
+test("ficha sin sistema válido: navegación sin sistema, rollover de año y controles de borde", async () => {
+  for (const params of [{ fecha: "2025-01-01" }, { fecha: "2025-01-01", sistema: ["FRY", "SMOLT_2"] }]) {
+    const { page, search } = fixture({ params, semana: semanaFixture(params.fecha) });
+    const html = renderToStaticMarkup(await page(ficha).default({ searchParams: search }));
+    assert.match(html, /Lunes 30\/12\/2024 – Domingo 05\/01\/2025/);
+    assert.match(html, /No hay mediciones de parámetros en esta semana/);
+    assert.match(html, /data-vacio="true"/);
+    assert.doesNotMatch(html, /sistema=|name="sistema"|Ver detalle horario/);
+    assert.equal(enlaceFicha(html, "Semana anterior"), `${ficha}?fecha=2024-12-23`);
+    assert.equal(enlaceFicha(html, "Semana siguiente"), `${ficha}?fecha=2025-01-06`);
+    assert.equal(enlaceFicha(html, "Volver al registro diario"), `${registro}?fecha=2025-01-01`);
+  }
+  for (const [fecha, bloqueada] of [["0001-01-01", "Semana anterior"], ["9999-12-31", "Semana siguiente"]]) {
+    const { page, search } = fixture({ params: { fecha }, semana: semanaFixture(fecha) });
+    const html = renderToStaticMarkup(await page(ficha).default({ searchParams: search }));
+    assert.match(html, new RegExp(`aria-disabled="true"[^>]*>${bloqueada}</span>`));
+    assert.doesNotMatch(html, /href="[^"]*%2B0?10000/);
+  }
+});
+
+test("ficha con solo flujo abierto: avisa que no hay mediciones pero incluye el anexo", async () => {
+  const { page, search } = fixture({ semana: semanaFixture(fecha, { conDatos: true, soloFA: true }) });
+  const html = renderToStaticMarkup(await page(ficha).default({ searchParams: search }));
+  assert.match(html, /No hay mediciones de parámetros en esta semana/);
+  assert.match(html, /data-abierto="false" data-vacio="false"/);
+  assert.match(html, /Sí · FA/);
+  assert.doesNotMatch(html, /class="ficha-valor"/);
+});
+
+test("ficha: fecha repetida vuelve a hoy de Santiago; error de consulta no publica detalles ni exportación", async () => {
+  const { page, search, events, prisma } = fixture({
+    params: { fecha: [fecha, fecha], sistema: "FRY" }, semana: new Error("detalle del driver privado"),
+  });
+  const vista = await page(ficha).default({ searchParams: search });
+  assert.deepEqual(events, ["auth", "autorizado", "search", "prisma", "consultas", ["semana", prisma, vista.props.hoy]]);
+  const html = renderToStaticMarkup(vista);
+  assert.match(html, /La fecha de la URL no es válida/);
+  assert.match(html, /No se pudo consultar la Ficha de Crianza/);
+  assert.doesNotMatch(html, /detalle del driver privado|Exportar CSV|Exportar PDF|Modo captura/);
+  assert.equal(enlaceFicha(html, "Corregir URL"), `${ficha}?fecha=${vista.props.hoy}&sistema=FRY`);
 });
 
 async function assertMenu({ pathname, search, suffix, active, title }) {

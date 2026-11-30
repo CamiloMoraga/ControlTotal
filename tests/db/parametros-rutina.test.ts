@@ -434,6 +434,50 @@ test("Rutina Santa Juana en PostgreSQL: servicios inyectados, rollback y 19 tabl
           assert.equal(await tx.auditoria.count(), auditBefore, "La rutina no genera filas de auditoría");
         }));
 
+      await t.test("Ficha 4.4.3: semana de cambio de año con cabecera, cero y flujo sin mediciones", () =>
+        withRollback(db, async (tx) => {
+          const service = serviceDatabase(tx);
+          const centro = await tx.piscicultura.findUniqueOrThrow({ where: { codigo: "SANTA_JUANA" } });
+          const temp = await tx.parametro.findUniqueOrThrow({ where: { codigo: "TEMP" } });
+          const fechas = ["2099-12-28", "2099-12-29", "2099-12-30", "2099-12-31", "2100-01-01", "2100-01-02", "2100-01-03"];
+          assert.equal(await tx.jornadaParametros.count({
+            where: { pisciculturaId: centro.id, fecha: { in: fechas.map(date) } },
+          }), 0, "La semana de prueba no puede pisar jornadas preexistentes");
+          const jornada = (fecha: string, responsable: string) => tx.jornadaParametros.create({
+            data: { pisciculturaId: centro.id, fecha: date(fecha), responsable },
+          });
+          await jornada("2099-12-29", "Solo cabecera QA");
+          const ultimo = await jornada("2099-12-31", "Turno QA");
+          await tx.muestraParametro.create({ data: {
+            jornadaId: ultimo.id, sistema: "ONGROWING", hora: new Date("1970-01-01T20:00:00Z"), flujoAbierto: true,
+          } });
+          const primero = await jornada("2100-01-01", "Turno siguiente QA");
+          await tx.muestraParametro.create({ data: {
+            jornadaId: primero.id, sistema: "HATCHERY", hora: new Date("1970-01-01T00:00:00Z"),
+            mediciones: { create: [{ parametroId: temp.id, punto: "GENERAL", valor: new Prisma.Decimal(0) }] },
+          } });
+
+          const ficha = success(await getFichaCrianzaSemanal(service, "2099-12-31")).data;
+          assert.deepEqual(ficha.fechas, fechas);
+          assert.deepEqual([ficha.lunes, ficha.domingo, ficha.anterior, ficha.siguiente],
+            ["2099-12-28", "2100-01-03", "2099-12-21", "2100-01-04"]);
+          const [ausente, cabecera, , flujo, lectura] = ficha.dias;
+          assert.deepEqual([ausente.tieneJornada, ausente.tieneRegistro, ausente.responsable], [false, false, null]);
+          assert.deepEqual([cabecera.tieneJornada, cabecera.tieneRegistro, cabecera.responsable], [true, false, "Solo cabecera QA"]);
+          assert.deepEqual([flujo.tieneRegistro, flujo.responsable, flujo.horasFlujoAbierto], [true, "Turno QA", ["20:00"]]);
+          assert.deepEqual([lectura.tieneRegistro, lectura.responsable], [true, "Turno siguiente QA"]);
+          const filas = ficha.sistemas.map((sistema) => sistema.parametros.map(({ codigo }) => codigo));
+          assert.deepEqual(filas, [
+            ["TEMP", "PH", "O2"], ...Array.from({ length: 4 }, () => ["TEMP", "PH", "SALINIDAD", "O2"]),
+          ]);
+          const temperatura = avg(ficha.sistemas, "HATCHERY", "TEMP");
+          assert.deepEqual([temperatura.formato, temperatura.cobertura.presentes], ["0.0", 1]);
+          assert.equal(temperatura.dias[3].formato, null);
+          assert.equal(temperatura.dias[4].horas[0].formato, "0.0");
+          const derivada = avg(ficha.sistemas, "ONGROWING", "TEMP").dias[3].horas[5];
+          assert.deepEqual([derivada.origen, derivada.formato, derivada.lecturas], ["FRY", null, 0]);
+        }));
+
       await t.test("colisión de creación: error UNIQUE real inyectado tras lectura de ausencia", () =>
         withRollback(db, async (tx) => {
           const fecha = "2099-10-01";

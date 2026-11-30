@@ -36,10 +36,16 @@ export function desplazarFecha(fecha: string, dias: -1 | 1): string | null {
   return parseFechaCivil(next) ? next : null;
 }
 
-export function registroHref(fecha: string, sistema: Sistema) {
-  return `${parametrosNavigation[0].href}?${new URLSearchParams({ fecha, sistema })}`;
+function parametrosHref(ruta: string, fecha: string, sistema?: Sistema) {
+  const query = new URLSearchParams({ fecha });
+  if (sistema !== undefined) query.set("sistema", sistema);
+  return `${ruta}?${query}`;
 }
 
-export function fichaHref(fecha: string, sistema: Sistema) {
-  return `${parametrosNavigation[1].href}?${new URLSearchParams({ fecha, sistema })}`;
+export function registroHref(fecha: string, sistema?: Sistema) {
+  return parametrosHref(parametrosNavigation[0].href, fecha, sistema);
+}
+
+export function fichaHref(fecha: string, sistema?: Sistema) {
+  return parametrosHref(parametrosNavigation[1].href, fecha, sistema);
 }

@@ -57,3 +57,271 @@ aside a:focus-visible {
   background: var(--accent-soft);
   color: var(--foreground);
 }
+
+.ficha-crianza :is(.ficha-solo-impresion, .ficha-dia-texto) {
+  display: none;
+}
+
+.ficha-crianza .ficha-tabla-scroll {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.ficha-crianza .ficha-tabla-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ficha-crianza .ficha-resumen-scroll {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.ficha-crianza .ficha-tabla {
+  inline-size: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  background: var(--surface);
+  font-size: 0.8125rem;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.ficha-crianza .ficha-tabla :is(th, td) {
+  padding: 0.35rem 0.4rem;
+  border: 1px solid var(--border);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.ficha-crianza .ficha-tabla :is(thead, tfoot) {
+  background: var(--background);
+}
+
+.ficha-crianza .ficha-resumen {
+  min-inline-size: 49rem;
+}
+
+.ficha-crianza .ficha-col-sistema {
+  width: 10%;
+}
+
+.ficha-crianza .ficha-col-parametro {
+  width: 15%;
+}
+
+.ficha-crianza .ficha-resumen :is(.ficha-sistema, .ficha-parametro) {
+  text-align: left;
+}
+
+.ficha-crianza .ficha-resumen .ficha-sistema {
+  background: var(--background);
+  vertical-align: top;
+}
+
+.ficha-crianza .ficha-resumen tbody + tbody > tr:first-child > * {
+  border-top-color: var(--muted);
+}
+
+.ficha-crianza .ficha-resumen .ficha-hoy {
+  background: var(--accent-soft);
+}
+
+.ficha-crianza .ficha-resumen .ficha-promedio {
+  background: var(--background);
+  border-inline-start-color: var(--muted);
+  font-weight: 700;
+}
+
+.ficha-crianza .ficha-resumen thead .ficha-promedio {
+  background: var(--accent);
+  color: var(--surface);
+}
+
+.ficha-crianza .ficha-resumen a:focus-visible {
+  outline-offset: 1px;
+}
+
+.ficha-crianza :is(.ficha-unidad, .ficha-cobertura, .ficha-detalle-meta) {
+  color: var(--muted);
+  font-size: 0.85em;
+  font-weight: 400;
+}
+
+.ficha-crianza .ficha-hoy .ficha-cobertura {
+  color: var(--foreground);
+}
+
+.ficha-crianza :is(.ficha-valor, .ficha-cobertura, .ficha-fa) {
+  white-space: nowrap;
+}
+
+.ficha-crianza .ficha-fa {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.ficha-crianza abbr.ficha-fa {
+  font-size: 0.85em;
+  text-decoration: none;
+}
+
+.ficha-crianza :is(.ficha-anexo-dia, .ficha-anexo-sistema) {
+  margin-block-start: 1rem;
+}
+
+.ficha-crianza :is(.ficha-anexo-dia, .ficha-pie) {
+  overflow-wrap: anywhere;
+}
+
+.ficha-crianza .ficha-horaria {
+  min-inline-size: 33rem;
+}
+
+.ficha-crianza .ficha-horaria caption {
+  margin-block-end: 0.25rem;
+  text-align: left;
+  font-weight: 700;
+}
+
+@media screen {
+  .ficha-crianza .ficha-anexo[data-abierto="false"],
+  .ficha-crianza[data-captura="true"] :is(.ficha-no-captura, .ficha-anexo, .ficha-cobertura) {
+    display: none;
+  }
+
+  .ficha-crianza[data-captura="true"] .ficha-dia-texto {
+    display: inline;
+  }
+
+  .ficha-crianza[data-captura="true"] .ficha-resumen {
+    font-size: 0.75rem;
+    line-height: 1.15;
+  }
+
+  .ficha-crianza[data-captura="true"] .ficha-resumen :is(th, td) {
+    padding: 0.2rem 0.3rem;
+    border-color: #657786;
+  }
+
+  .ficha-crianza[data-captura="true"] .ficha-resumen .ficha-unidad {
+    color: inherit;
+  }
+}
+
+@page ficha-crianza {
+  size: landscape;
+  margin: 10mm;
+}
+
+@media print {
+  /* Estas reglas solo quitan el shell privado cuando se imprime la ficha. */
+  body:has(#contenido .ficha-crianza) {
+    page: ficha-crianza;
+    min-width: 0;
+    margin: 0;
+    background: white;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  body:has(#contenido .ficha-crianza) > div:has(#contenido),
+  body:has(#contenido .ficha-crianza) div:has(> #contenido),
+  body:has(#contenido .ficha-crianza) #contenido {
+    display: block;
+    width: auto;
+    max-width: none;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  body:has(#contenido .ficha-crianza) > div:has(#contenido) > :is(aside, a[href="#contenido"]),
+  body:has(#contenido .ficha-crianza) div:has(> #contenido) > :is(header, nav),
+  body:has(#contenido .ficha-crianza) nextjs-portal,
+  .ficha-crianza .ficha-solo-pantalla {
+    display: none;
+  }
+
+  .ficha-crianza {
+    page: ficha-crianza;
+  }
+
+  .ficha-crianza :is(.ficha-solo-impresion, .ficha-dia-texto) {
+    display: revert;
+  }
+
+  .ficha-crianza > .ficha-cabecera {
+    display: block;
+    margin-block-end: 4mm;
+    padding-block-end: 2mm;
+    border-block-end: 2px solid var(--accent);
+    break-after: avoid;
+  }
+
+  .ficha-crianza .ficha-cabecera h1 {
+    font-size: 17pt;
+  }
+
+  .ficha-crianza .ficha-periodo {
+    font-size: 10pt;
+  }
+
+  .ficha-crianza .ficha-emision {
+    font-size: 8.5pt;
+  }
+
+  .ficha-crianza :is(.ficha-tabla-scroll, .ficha-resumen-scroll) {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .ficha-crianza .ficha-resumen-scroll {
+    break-inside: avoid;
+    break-after: avoid;
+  }
+
+  .ficha-crianza .ficha-tabla {
+    min-inline-size: 0;
+    font-size: 9pt;
+    line-height: 1.15;
+  }
+
+  .ficha-crianza .ficha-tabla :is(th, td) {
+    padding: 0.7mm 1.2mm;
+  }
+
+  .ficha-crianza :is(.ficha-pie, .ficha-vacio, .ficha-avisos) {
+    font-size: 8pt;
+  }
+
+  .ficha-crianza .ficha-pie {
+    break-inside: avoid;
+  }
+
+  .ficha-crianza .ficha-anexo {
+    margin: 0;
+    break-before: page;
+  }
+
+  .ficha-crianza .ficha-anexo[data-vacio="true"] {
+    display: none;
+  }
+
+  .ficha-crianza .ficha-anexo :is(h2, .ficha-anexo-nota, .ficha-anexo-dia > header) {
+    break-after: avoid;
+  }
+
+  .ficha-crianza .ficha-anexo :is(.ficha-anexo-nota, .ficha-anexo-dia header p) {
+    font-size: 8.5pt;
+  }
+
+  .ficha-crianza :is(.ficha-anexo-dia, .ficha-anexo-sistema) {
+    margin-block-start: 3mm;
+  }
+
+  .ficha-crianza .ficha-anexo-sistema {
+    break-inside: avoid;
+  }
+}
