@@ -13,6 +13,7 @@ Este índice separa **requisitos confirmados por el proyecto**, **hechos comprob
 - [Ficha de Crianza](modulos/ficha-crianza.md).
 - [Eventos operacionales](modulos/eventos.md).
 - [Reportes](modulos/reportes.md): requisitos sujetos a revisión antes de implementar.
+- [Bitácora](modulos/bitacora.md): bloque futuro pendiente, previsto en el grupo Reportes.
 - [Dashboard Operacional](modulos/dashboard.md): diseño aprobado; implementación pendiente.
 
 ## Planificación y documentación previa

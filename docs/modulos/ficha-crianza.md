@@ -1,6 +1,6 @@
 # Ficha de Crianza
 
-**Estado:** consulta semanal (4.4.1), interfaz y exportaciones (4.4.3) implementadas técnicamente. Pendiente de cierre: validación manual en navegador y Excel. No se incluye comparación lado a lado entre semanas.
+**Estado:** Completado. La consulta semanal (4.4.1), la interfaz y las exportaciones (4.4.3) cuentan con validación manual confirmada por el usuario. No se incluye comparación lado a lado entre semanas.
 
 ## Origen y alcance
 
@@ -29,6 +29,6 @@ El cero es una lectura presente. Una media sin datos es `null`. El cálculo cons
 - **CSV:** `GET /api/parametros/ficha-crianza/csv?fecha=YYYY-MM-DD`. Si se omite la fecha, se usa hoy en Santiago. La ruta comprueba autorización antes de validar la fecha o leer datos. Devuelve un adjunto `ficha-crianza-santa-juana-<lunes>.csv` con `Cache-Control: no-store`, UTF-8 con BOM, `;` y finales CRLF. Incluye metadatos, las 19 filas del resumen y el detalle horario de lecturas o de horarios FA. Los ausentes quedan vacíos y el cero es `0.0`. Se escapan comillas, separadores y saltos de línea, y se neutralizan posibles fórmulas en texto libre sin alterar los decimales negativos. Errores seguros: `401` sin sesión, `403` sin autorización, `400` por fecha inválida o repetida, `404` si no existe el centro y `503` si la exportación no está disponible.
 - **Exportar PDF detallado:** abre el diálogo de impresión del navegador; no se genera un PDF en el servidor. La impresión horizontal omite la navegación y los controles de pantalla. Incluye el resumen y, si hay datos o FA, el anexo en una página nueva aunque estuviera colapsado o se estuviera usando modo captura.
 
-### Validación manual pendiente
+## Validación del cierre
 
-Comprobar en navegador navegación, enlaces al registro, teclado, scroll móvil y modo captura; revisar la vista previa/PDF con anexo colapsado y una semana vacía. Abrir el CSV en Excel y confirmar columnas, acentos, ceros, ausencias y que el texto no se interpreta como fórmula.
+El usuario confirmó la vista semanal de lunes a domingo con 19 filas, el **Modo captura** en navegador, la apertura del CSV en Excel y la exportación del PDF detallado en orientación horizontal.
