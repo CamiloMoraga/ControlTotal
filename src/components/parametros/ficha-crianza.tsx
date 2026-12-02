@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type CSSProperties, type FormEvent } from "react";
 import { alertClass, buttonPrimary, buttonSecondary, inputControlClass } from "@/components/eventos/evento-styles";
 import { parametrosNavigation } from "@/lib/navigation";
 import { HORAS, type Codigo, type Sistema } from "@/lib/parametros-rutina/constants";
@@ -11,6 +11,7 @@ import {
   DIAS_FICHA, DIAS_FICHA_ABREVIADOS, PARAMETROS_FICHA_LABEL, SISTEMAS_FICHA_LABEL,
 } from "@/lib/parametros-rutina/ficha";
 import type { FichaCrianzaSemanal } from "@/lib/parametros-rutina/queries";
+import { copiarCapturaFicha, fechaVisible, PALETA_FICHA, TINTA_FICHA, type ResultadoCaptura } from "./captura-ficha-png";
 import { fichaHref, registroHref } from "./ruta";
 
 export type FichaSemanalVista = Omit<FichaCrianzaSemanal, "centro" | "fechas"> & { centroActivo: boolean };
@@ -26,10 +27,55 @@ type Cobertura = { presentes: number; total: number };
 
 const unidadesRespaldo: Record<Codigo, string | null> = { TEMP: "°C", PH: null, SALINIDAD: "ppt", O2: "mg/L" };
 const enlaceTexto = "font-medium text-accent underline underline-offset-2";
+const tinta: CSSProperties & { "--ficha-tinta": string } = { "--ficha-tinta": TINTA_FICHA };
 
-function fechaVisible(fecha: string, incluirAnio = true) {
-  const diaMes = `${fecha.slice(-2)}/${fecha.slice(-5, -3)}`;
-  return incluirAnio ? `${diaMes}/${fecha.slice(0, -6)}` : diaMes;
+function colorGrupo(sistema: Sistema): CSSProperties & { "--ficha-grupo": string; "--ficha-grupo-suave": string } {
+  const [base, suave] = PALETA_FICHA[sistema];
+  return { "--ficha-grupo": base, "--ficha-grupo-suave": suave };
+}
+
+const mensajesCaptura = {
+  copiada: "Captura copiada al portapapeles.",
+  "descarga-iniciada": "No se pudo copiar al portapapeles. Se inició la descarga del PNG.",
+  "error-generacion": "No se pudo generar la captura PNG. Vuelve a intentarlo.",
+  "error-descarga": "No se pudo copiar ni descargar la captura PNG. Vuelve a intentarlo.",
+} satisfies Record<ResultadoCaptura, string>;
+
+function AccionesFicha({ ficha, hoy, csv, responsables, unidadPara }: {
+  ficha: FichaSemanalVista; hoy: string; csv: string; responsables: string[]; unidadPara: UnidadPara;
+}) {
+  const [estado, setEstado] = useState<ResultadoCaptura | "copiando" | null>(null);
+  const enCurso = useRef(false);
+  const copiando = estado === "copiando";
+
+  useEffect(() => {
+    if (estado !== "copiada") return;
+    const timer = window.setTimeout(() => setEstado((actual) => actual === "copiada" ? null : actual), 4000);
+    return () => window.clearTimeout(timer);
+  }, [estado]);
+
+  async function copiar() {
+    if (enCurso.current) return;
+    enCurso.current = true;
+    setEstado("copiando");
+    try {
+      setEstado(await copiarCapturaFicha({ ficha, hoy, responsables, unidadPara }));
+    } finally {
+      enCurso.current = false;
+    }
+  }
+
+  const mensaje = estado === "copiando" ? "Copiando…" : estado && mensajesCaptura[estado];
+  const error = estado === "error-generacion" || estado === "error-descarga";
+  return <>
+    <a href={csv} className={buttonSecondary}>Exportar CSV (Excel)</a>
+    <button type="button" className={`${buttonSecondary} aria-disabled:cursor-wait`}
+      aria-disabled={copiando || undefined} onClick={copiar}>
+      {copiando ? "Copiando…" : "Copiar captura"}
+    </button>
+    <button type="button" className={buttonPrimary} onClick={() => window.print()}>Exportar PDF detallado</button>
+    <p role="status" className={`basis-full text-sm ${error ? "text-red-800" : ""} ${mensaje ? "" : "sr-only"}`}>{mensaje}</p>
+  </>;
 }
 
 function NavegacionFicha({ contexto, ficha, pendiente, navegar }: {
@@ -53,7 +99,7 @@ function NavegacionFicha({ contexto, ficha, pendiente, navegar }: {
     { label: "Semana siguiente", fecha: ficha.siguiente },
   ] : [{ label: "Semana actual", fecha: hoy }];
 
-  return <nav aria-label="Navegación semanal" className="ficha-solo-pantalla ficha-no-captura flex flex-wrap items-end gap-2">
+  return <nav aria-label="Navegación semanal" className="ficha-solo-pantalla flex flex-wrap items-end gap-2">
     {semanas.map(({ label, fecha: destino }) => {
       if (!destino) return <span key={label} aria-disabled="true" className={`${buttonSecondary} opacity-60`}>{label}</span>;
       const href = fichaHref(destino, sistema);
@@ -116,7 +162,7 @@ function ResumenSemanal({ ficha, contexto, unidadPara }: {
               {parseFechaCivil(fecha)
                 ? <>
                   <Link href={registroHref(fecha, contexto.sistema)} prefetch={false}
-                    className="ficha-solo-pantalla ficha-no-captura underline underline-offset-2"
+                     className="ficha-solo-pantalla underline underline-offset-2"
                     aria-label={`Registro diario: ${DIAS_FICHA[indice]} ${fechaVisible(fecha)}${esHoy ? ", hoy" : ""}`}>{etiqueta}</Link>
                   <span className="ficha-dia-texto">{etiqueta}</span>
                 </>
@@ -126,7 +172,7 @@ function ResumenSemanal({ ficha, contexto, unidadPara }: {
           <th scope="col" className="ficha-promedio">Promedio semanal</th>
         </tr>
       </thead>
-      {ficha.sistemas.map(({ sistema, parametros }) => <tbody key={sistema}>
+      {ficha.sistemas.map(({ sistema, parametros }) => <tbody key={sistema} style={colorGrupo(sistema)}>
         {parametros.map(({ codigo, dias, formato, cobertura }, fila) => <tr key={codigo}>
           {fila === 0 && <th scope="rowgroup" rowSpan={parametros.length} className="ficha-sistema">{SISTEMAS_FICHA_LABEL[sistema]}</th>}
           <th scope="row" className="ficha-parametro"><Parametro codigo={codigo} unidadPara={unidadPara} /></th>
@@ -135,7 +181,7 @@ function ResumenSemanal({ ficha, contexto, unidadPara }: {
             const horasFA = sistema === "ONGROWING" && fila === 0 ? ficha.dias[indice].horasFlujoAbierto.length : 0;
             return <td key={dia.fecha} className={dia.fecha === contexto.hoy ? "ficha-hoy" : undefined}>
               <ValorConCobertura formato={dia.formato} cobertura={dia.cobertura} tipo="horarios" />
-              {horasFA > 0 && <span className="ficha-no-captura">
+              {horasFA > 0 && <span>
                 {" "}<abbr title={`Flujo abierto: ${horasFA}/${HORAS.length} horarios`}
                   className="ficha-fa" aria-hidden="true">FA</abbr>
                 <span className="sr-only">; Flujo abierto en {horasFA} de {HORAS.length} horarios</span>
@@ -155,7 +201,7 @@ function AnexoHorario({ ficha, unidadPara }: { ficha: FichaSemanalVista; unidadP
   const diasConRegistro = ficha.dias.flatMap((dia, indice) => dia.tieneRegistro ? [{ dia, indice }] : []);
 
   return <>
-    {diasConRegistro.length > 0 && <button type="button" className={`ficha-solo-pantalla ficha-no-captura mt-4 ${buttonSecondary}`}
+    {diasConRegistro.length > 0 && <button type="button" className={`ficha-solo-pantalla mt-4 ${buttonSecondary}`}
       aria-expanded={abierto} aria-controls={id} onClick={() => setAbierto((actual) => !actual)}>
       {abierto ? "Ocultar detalle horario" : "Ver detalle horario"}
     </button>}
@@ -177,7 +223,7 @@ function AnexoHorario({ ficha, unidadPara }: { ficha: FichaSemanalVista; unidadP
           <div role="region" aria-label={`Tablas del ${fecha}`} tabIndex={0} className="ficha-tabla-scroll">
             {ficha.sistemas.map(({ sistema, parametros }) => {
               const esOngrowing = sistema === "ONGROWING";
-              return <div key={sistema} className="ficha-anexo-sistema">
+               return <div key={sistema} className="ficha-anexo-sistema" style={colorGrupo(sistema)}>
                 <table className="ficha-tabla ficha-horaria">
                   <caption>{SISTEMAS_FICHA_LABEL[sistema]} <span className="ficha-solo-impresion">· {fecha}</span></caption>
                   <thead>
@@ -224,7 +270,6 @@ function AnexoHorario({ ficha, unidadPara }: { ficha: FichaSemanalVista; unidadP
 export function FichaCrianza({ ficha, fecha, hoy, sistema, fechaInvalida, emision }: PropsFicha) {
   const router = useRouter();
   const [pendiente, startTransition] = useTransition();
-  const [captura, setCaptura] = useState(false);
   const contexto = { fecha, hoy, sistema };
   const registro = registroHref(fecha, sistema);
   const csv = `/api/parametros/ficha-crianza/csv?${new URLSearchParams({ fecha })}`;
@@ -236,7 +281,7 @@ export function FichaCrianza({ ficha, fecha, hoy, sistema, fechaInvalida, emisio
   const responsables = [...new Set(ficha?.dias.flatMap(({ responsable }) => responsable ? [responsable] : []))];
   const tieneMediciones = ficha?.sistemas.some(({ parametros }) => parametros.some(({ cobertura }) => cobertura.presentes > 0));
 
-  return <article className="ficha-crianza min-w-0 space-y-4" data-captura={captura && ficha !== null}>
+  return <article className="ficha-crianza min-w-0 space-y-4" style={tinta}>
     <header className="ficha-cabecera flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
       <div>
         <h1 className="text-2xl font-semibold">
@@ -253,14 +298,9 @@ export function FichaCrianza({ ficha, fecha, hoy, sistema, fechaInvalida, emisio
         </>}
       </div>
       <div className="ficha-solo-pantalla flex flex-wrap items-center gap-2">
-        <Link href={registro} prefetch={false} className={`ficha-no-captura ${buttonSecondary}`}>Volver al registro diario</Link>
-        {ficha && <>
-          <a href={csv} className={`ficha-no-captura ${buttonSecondary}`}>Exportar CSV (Excel)</a>
-          <button type="button" className={buttonSecondary} onClick={() => setCaptura((actual) => !actual)}>
-            {captura ? "Salir de modo captura" : "Modo captura"}
-          </button>
-          <button type="button" className={buttonPrimary} onClick={() => window.print()}>Exportar PDF detallado</button>
-        </>}
+        <Link href={registro} prefetch={false} className={buttonSecondary}>Volver al registro diario</Link>
+        {ficha && <AccionesFicha key={ficha.lunes} ficha={ficha} hoy={hoy} csv={csv}
+          responsables={responsables} unidadPara={unidadPara} />}
       </div>
     </header>
 
@@ -283,17 +323,17 @@ export function FichaCrianza({ ficha, fecha, hoy, sistema, fechaInvalida, emisio
       </ul>}
       {!tieneMediciones && <p className="ficha-vacio mb-3 text-sm text-muted">
         No hay mediciones de parámetros en esta semana.{" "}
-        <Link href={registro} prefetch={false} className={`ficha-solo-pantalla ficha-no-captura ${enlaceTexto}`}>Ir al registro diario</Link>
+        <Link href={registro} prefetch={false} className={`ficha-solo-pantalla ${enlaceTexto}`}>Ir al registro diario</Link>
       </p>}
 
-      <p className="ficha-solo-pantalla ficha-no-captura mb-2 text-xs text-muted sm:hidden">Desliza la tabla para ver todos los días.</p>
+      <p className="ficha-solo-pantalla mb-2 text-xs text-muted sm:hidden">Desliza la tabla para ver todos los días.</p>
       <ResumenSemanal ficha={ficha} contexto={contexto} unidadPara={unidadPara} />
       <footer className="ficha-pie mt-3 space-y-1 text-xs">
         <p>
           <strong>Santa Juana · Semana {fechaVisible(ficha.lunes)} al {fechaVisible(ficha.domingo)}</strong>
           {" · "}<strong>Responsables:</strong> {responsables.length > 0 ? responsables.join(" · ") : "Sin responsables indicados"}
         </p>
-        <p className="ficha-no-captura text-muted">
+        <p className="text-muted">
           —: sin dato. Cobertura: horarios con datos de 6 y días con datos de 7. FA: flujo abierto en Ongrowing. El oxígeno siempre es propio.
         </p>
       </footer>

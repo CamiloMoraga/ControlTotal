@@ -5,10 +5,10 @@ import type { EventoCatalogs, EventoEditorSource } from "@/components/eventos/ev
 import { EventoFilters } from "@/components/eventos/evento-filters";
 import { EventoList } from "@/components/eventos/evento-list";
 import { EventoMutationPanel } from "@/components/eventos/evento-mutation-panel";
-import { EventoDeletionFeedback } from "@/components/eventos/evento-mutation-panel.feedback";
+import { EventoMutationFeedback } from "@/components/eventos/evento-mutation-panel.feedback";
 import { alertClass, buttonPrimary, buttonSecondary } from "@/components/eventos/evento-styles";
 import { requireAuthorizedUser } from "@/lib/auth";
-import { eventoDateValue } from "@/lib/eventos/datetime";
+import { eventoDateValue, eventoSantiagoDia } from "@/lib/eventos/datetime";
 import {
   queryCatalogosActivosEvento, queryEventoDetalle, queryEventos, queryPisciculturasFiltroEvento,
 } from "@/lib/eventos/queries";
@@ -21,9 +21,9 @@ type Search = ReturnType<typeof parseEventoSearch>;
 type Detail = NonNullable<Awaited<ReturnType<typeof queryEventoDetalle>>>;
 type Catalogs = Awaited<ReturnType<typeof queryCatalogosActivosEvento>>;
 
-async function readPage({ data, panel }: Search) {
+async function queryPage({ data, panel }: Search) {
   const { prisma } = await import("@/lib/prisma");
-  const result = await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     const pisciculturas = await queryPisciculturasFiltroEvento(tx);
     if (!data) return { pisciculturas, list: null, detail: null, catalogs: null };
 
@@ -35,7 +35,12 @@ async function readPage({ data, panel }: Search) {
         : null;
     return { pisciculturas, list, detail, catalogs };
   }, { isolationLevel: "RepeatableRead" });
-  return { ...result, asOf: Date.now() };
+}
+
+async function readPage(search: Search) {
+  // No mostrar detalles internos de Prisma. El reloj también se necesita si falla la consulta.
+  const view = await queryPage(search).catch(() => null);
+  return { view, asOf: Date.now() };
 }
 
 function editorCatalogs(catalogs: Catalogs): EventoCatalogs {
@@ -82,14 +87,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Eve
   const page = data?.page ?? 1;
   const location = data ? values : { vista: values.vista };
   const listHref = eventosHref(location, { page });
-  let view: Awaited<ReturnType<typeof readPage>> | null = null;
-  try {
-    view = await readPage(search);
-  } catch {
-    // No mostrar valores de conexión ni detalles internos de Prisma en esta ruta.
-  }
-  // Una sola lectura de reloj para la página; el modal sin datos no muestra duración.
-  const asOf = view?.asOf ?? 0;
+  const { view, asOf } = await readPage(search);
+  const today = eventoSantiagoDia(new Date(asOf));
   // Después de confirmar una eliminación no usar el total de una lectura que aún contiene el evento.
   // El listado y la ausencia del detalle corresponden a la misma transacción RepeatableRead.
   const deleteReturnHref = panel?.mode === "eliminar" && view?.list && !view.detail
@@ -98,7 +97,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Eve
 
   return <>
     <PageHeader title={modules.eventos.title} description={modules.eventos.description} />
-    <EventoDeletionFeedback className="space-y-5" listHref={data && !panel && !panelError ? listHref : undefined}>
+    <EventoMutationFeedback className="space-y-5" routeHref={eventosHref(location, { page, panel })}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <nav className="flex flex-wrap gap-2" aria-label="Vista de eventos">
           {EVENTO_VISTAS.map((vista) => <Link key={vista}
@@ -112,7 +111,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Eve
           page, panel: { mode: "nuevo" },
         })} prefetch={false} className={buttonPrimary}>Nuevo evento</Link>
       </div>
-      <EventoFilters search={search} pisciculturas={view?.pisciculturas ?? []} />
+      <EventoFilters values={values} errors={search.errors} today={today} pisciculturas={view?.pisciculturas ?? []} />
       {panelError && <p role="alert" className={alertClass}>{panelError} <Link href={listHref} className="underline">Quitar acción</Link>.</p>}
       {!view && <p role="alert" className={alertClass}>
         No se pudieron cargar los eventos. <a href={eventosHref(location, { page, panel: data ? panel : undefined })} className="underline">Reintentar</a>.
@@ -133,6 +132,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Eve
         deleteReturnHref={deleteReturnHref}
         detailHref={panel.mode !== "nuevo" ? eventosHref(values, { page, panel: { mode: "detalle", id: panel.id } }) : undefined}
       />}
-    </EventoDeletionFeedback>
+    </EventoMutationFeedback>
   </>;
 }

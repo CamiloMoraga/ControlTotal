@@ -1,5 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { createElement } = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
 const { NextRequest } = require("next/server");
 const { unstable_doesMiddlewareMatch } = require("next/experimental/testing/server");
 const { moduleLoader } = require("./load-module.cjs");
@@ -18,6 +20,11 @@ const load = moduleLoader();
 const { calcularSemana } = load("src/lib/parametros-rutina/calculations.ts");
 const { ordenarParametrosFicha } = load("src/lib/parametros-rutina/ficha.ts");
 const { serializarFichaCrianzaCsv } = load("src/lib/parametros-rutina/export-csv.ts");
+const { copiarCapturaFicha, PALETA_FICHA } = load("src/components/parametros/captura-ficha-png.ts");
+const tonos = [
+  ["#EEF6FF", "#F5FAFF"], ["#ECFDF5", "#F4FDF9"], ["#FFFBEB", "#FFFDF3"],
+  ["#F5F3FF", "#F9F8FF"], ["#F5F3FF", "#F9F8FF"],
+];
 
 function fichaFixture({ responsable = "Ana", unidad = "°C", conDatos = true } = {}) {
   const medicion = (codigo, valor, punto = "GENERAL") => ({ codigo, valor, punto });
@@ -40,6 +47,136 @@ function fichaFixture({ responsable = "Ana", unidad = "°C", conDatos = true } =
     catalogo: [{ codigo: "TEMP", unidad }, { codigo: "PH", unidad: null }], codigosFaltantes: [],
   };
 }
+
+test("Ficha SSR: ficha coloreada con cuatro tonos base, cinco grupos separados, 19 filas y siete días", () => {
+  assert.deepEqual(PALETA_FICHA, Object.fromEntries(["HATCHERY", "FRY", "ONGROWING", "SMOLT_1", "SMOLT_2"]
+    .map((sistema, i) => [sistema, tonos[i]])));
+  const { FichaCrianza } = moduleLoader({
+    "next/link": ({ prefetch, ...props }) => createElement("a", props),
+    "next/navigation": { useRouter: () => ({}) },
+  })("src/components/parametros/ficha-crianza.tsx");
+  const html = renderToStaticMarkup(createElement(FichaCrianza, {
+    ficha: { ...fichaFixture(), centroActivo: true },
+    fecha: fechas[0], hoy: fechas[2], fechaInvalida: false, emision: { iso: emision.toISOString(), hora: "23:30" },
+  }));
+  assert.match(html, /<button\b[^>]*type="button"[^>]*>Copiar captura<\/button>/);
+  assert.doesNotMatch(html, /Modo captura/);
+  const [, tabla] = html.match(/<table class="ficha-tabla ficha-resumen">([\s\S]*?)<\/table>/);
+  const grupos = [...tabla.matchAll(/<tbody\b([^>]*)>([\s\S]*?)<\/tbody>/g)];
+  assert.deepEqual(grupos.map(([, , body]) => body.match(/scope="rowgroup"[^>]*>([^<]+)</)[1]),
+    orden.map(([nombre]) => nombre));
+  assert.deepEqual(grupos.map(([, , body]) => [...body.matchAll(/<tr\b/g)].length), [3, 4, 4, 4, 4]);
+  for (const [, , fila] of tabla.matchAll(/<tr\b([^>]*)>([\s\S]*?)<\/tr>/g)) {
+    if (fila.includes('scope="row"')) assert.equal([...fila.matchAll(/<td\b/g)].length, 8); // siete días y promedio
+  }
+  assert.equal([...tabla.matchAll(/aria-label="Registro diario:/g)].length, 7);
+  assert.deepEqual(grupos.map(([, atributos]) => [...atributos.matchAll(/--ficha-grupo(?:-suave)?:(#[^;"]+)/g)]
+    .map(([, color]) => color)), tonos);
+});
+
+function mockCaptura(t, { denegada = false } = {}) {
+  const dibujados = [];
+  const fondos = [];
+  const descargas = [];
+  const transformaciones = [];
+  const revocados = [];
+  const temporizadores = [];
+  const mimetypes = [];
+  let completarPNG;
+  let item;
+  let imagenDescarga;
+  let removido = 0;
+  const blob = new Blob(["PNG simulado"], { type: "image/png" });
+  const contexto = {
+    measureText: (texto) => ({ width: texto.length * 8 }),
+    fillRect(x, y, w, h) { fondos.push([this.fillStyle, x, y, w, h]); },
+    fillText(texto, x, y) { dibujados.push({ texto, x, y }); },
+    scale: (...args) => transformaciones.push(args),
+  };
+  const canvas = {
+    getContext: (tipo) => { assert.equal(tipo, "2d"); return contexto; },
+    toBlob: (callback, mime) => { mimetypes.push(mime); completarPNG = () => callback(blob); },
+  };
+  const enlace = {
+    click() { descargas.push({ nombre: this.download, href: this.href, oculto: this.hidden }); },
+    remove() { removido++; },
+  };
+  const globales = {
+    document: {
+      createElement: (tipo) => { assert.ok(["canvas", "a"].includes(tipo)); return tipo === "canvas" ? canvas : enlace; },
+      body: { append: (nodo) => assert.equal(nodo, enlace) },
+    },
+    window: { setTimeout: (callback, delay) => temporizadores.push({ callback, delay }) },
+    navigator: { clipboard: { write: async (items) => {
+      assert.equal(items.length, 1);
+      item = items[0];
+      if (denegada) throw new DOMException("Permiso denegado", "NotAllowedError");
+      await item.datos["image/png"];
+    } } },
+    ClipboardItem: class { constructor(datos) { this.datos = datos; } },
+  };
+  for (const [nombre, valor] of Object.entries(globales)) {
+    const previo = Object.getOwnPropertyDescriptor(globalThis, nombre);
+    Object.defineProperty(globalThis, nombre, { configurable: true, value: valor });
+    t.after(() => previo ? Object.defineProperty(globalThis, nombre, previo) : delete globalThis[nombre]);
+  }
+  t.mock.method(URL, "createObjectURL", (data) => { imagenDescarga = data; return "blob:captura-qa"; });
+  t.mock.method(URL, "revokeObjectURL", (url) => revocados.push(url));
+  return { blob, canvas, dibujados, fondos, descargas, transformaciones, revocados, temporizadores, mimetypes,
+    png: () => completarPNG(), item: () => item, imagenDescarga: () => imagenDescarga, removido: () => removido };
+}
+
+function opcionesCaptura() {
+  return { ficha: fichaFixture(), hoy: fechas[0], responsables: ["Ana"], unidadPara: (codigo) => codigo === "TEMP" ? "°C" : null };
+}
+
+test("Captura con Canvas/ClipboardItem simulados: PNG 2×, 19 filas de siete días, cero y nulo", async (t) => {
+  const mock = mockCaptura(t);
+  const resultado = copiarCapturaFicha(opcionesCaptura());
+  const datos = mock.item()?.datos;
+  // El portapapeles recibe la promesa durante el gesto, antes del callback de Canvas.
+  assert.deepEqual(Object.keys(datos ?? {}), ["image/png"]);
+  assert.ok(datos["image/png"] instanceof Promise);
+  mock.png();
+  assert.equal(await resultado, "copiada");
+  assert.equal(await datos["image/png"], mock.blob);
+  assert.deepEqual(mock.mimetypes, ["image/png"]);
+  assert.deepEqual(mock.transformaciones, [[2, 2]]);
+  const [, , , ancho, alto] = mock.fondos[0];
+  assert.deepEqual([mock.canvas.width, mock.canvas.height], [2 * ancho, 2 * alto]);
+  const cabecera = mock.dibujados.find(({ texto }) => texto === "Prom. Semanal").y;
+  assert.deepEqual(mock.dibujados.filter(({ y }) => y === cabecera).slice(2, -1).map(({ texto }) => texto),
+    ["Lun 29/12 · Hoy", "Mar 30/12", "Mié 31/12", "Jue 01/01", "Vie 02/01", "Sáb 03/01", "Dom 04/01"]);
+  const nombres = new Set(orden.flatMap(([, parametros]) => parametros));
+  const filas = mock.dibujados.filter(({ texto }) => nombres.has(texto.replace(/ \(°C\)$/, "")));
+  assert.deepEqual(filas.map(({ texto }) => texto.replace(/ \(°C\)$/, "")), orden.flatMap(([, parametros]) => parametros));
+  const celdas = filas.map(({ x, y }) => mock.dibujados.filter((dato) => dato.y === y && dato.x > x).map(({ texto }) => texto));
+  assert.ok(celdas.every((fila) => fila.length === 8));
+  assert.deepEqual(celdas[1], Array(8).fill("—"));
+  assert.deepEqual(celdas[3], ["0.0", "—", "—", "—", "—", "—", "—", "0.0"]);
+  assert.deepEqual(mock.dibujados.filter(({ texto }) => orden.some(([nombre]) => nombre === texto))
+    .map(({ texto }) => texto), orden.map(([nombre]) => nombre));
+  assert.deepEqual([...new Set(mock.fondos.map(([color]) => color).filter((color) => tonos.flat().includes(color)))],
+    [...new Set(tonos.flat())]);
+  assert.deepEqual(mock.descargas, []);
+});
+
+test("Captura: permiso de portapapeles denegado reutiliza el PNG y descarga con el lunes en el nombre", async (t) => {
+  const mock = mockCaptura(t, { denegada: true });
+  const resultado = copiarCapturaFicha(opcionesCaptura());
+  mock.png();
+  assert.equal(await resultado, "descarga-iniciada");
+  assert.equal(mock.imagenDescarga(), await mock.item().datos["image/png"]);
+  assert.deepEqual(mock.mimetypes, ["image/png"]);
+  assert.deepEqual(mock.descargas, [{
+    nombre: "ficha-crianza-santa-juana-2025-12-29.png", href: "blob:captura-qa", oculto: true,
+  }]);
+  assert.equal(mock.removido(), 1);
+  assert.equal(mock.temporizadores.length, 1);
+  assert.ok(mock.temporizadores[0].delay > 0);
+  mock.temporizadores[0].callback();
+  assert.deepEqual(mock.revocados, ["blob:captura-qa"]);
+});
 
 test("CSV: bytes UTF-8/BOM, separador, CRLF, 19 filas y detalle horario desde valores canónicos", () => {
   const csv = serializarFichaCrianzaCsv(fichaFixture(), emision);

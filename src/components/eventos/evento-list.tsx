@@ -18,7 +18,7 @@ function rowTitle(row: Row) {
 function EventBadges({ row }: { row: Row }) {
   return <div className="flex flex-wrap items-center gap-1.5">
     <EventoTipoBadge tipo={row.tipo} />
-    <EventoStatus finalizado={row.fin !== null} />
+    <EventoStatus finalizado={row.fin !== null} listado />
   </div>;
 }
 

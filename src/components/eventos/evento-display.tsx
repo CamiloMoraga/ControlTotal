@@ -1,15 +1,26 @@
-import { eventoDateLabel, eventoDateValue, eventoDuration } from "@/lib/eventos/datetime";
+import { eventoDateValue, eventoDuration, type EventoDateValue } from "@/lib/eventos/datetime";
 import { EVENTO_TIPOS } from "@/lib/eventos/validation";
 import { neutralTone, tipoTone } from "./evento-styles";
 
-export function EventoTime({ date }: { date: Date }) {
-  const value = eventoDateValue(date);
-  return <time dateTime={value.iso}>{eventoDateLabel(value)}</time>;
+export function EventoTime({ date }: { date: Date | EventoDateValue }) {
+  const value = date instanceof Date ? eventoDateValue(date) : date;
+  const [day, time] = value.local.split("T");
+  return <time dateTime={value.iso}>{day.split("-").reverse().join("/")} {time.slice(0, 5)}</time>;
 }
 
-export function EventoStatus({ finalizado }: { finalizado: boolean }) {
+export function eventoFechaError(message?: string) {
+  if (message?.startsWith("Esa hora no existe en America/Santiago")) {
+    return "Esa hora no existe en el horario chileno. Elige otra hora.";
+  }
+  if (message?.startsWith("Esa hora es ambigua en America/Santiago")) {
+    return "Esa hora se repite en el horario chileno. Elige otra hora.";
+  }
+  return message;
+}
+
+export function EventoStatus({ finalizado, listado = false }: { finalizado: boolean; listado?: boolean }) {
   return <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${finalizado ? neutralTone : "border-accent/30 bg-accent-soft text-accent"}`}>
-    {finalizado ? "Finalizado" : "Abierto"}
+    {finalizado ? "Finalizado" : listado ? "En curso" : "Abierto"}
   </span>;
 }
 

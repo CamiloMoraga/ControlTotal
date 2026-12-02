@@ -1,3 +1,4 @@
+import { eventoDiaWindow } from "./datetime";
 import { EVENTO_LIMITS, EVENTO_PAGE_SIZE, parseEventoId, validateEventoFilters } from "./validation";
 
 export type EventoSearchParams = Record<string, string | string[] | undefined>;
@@ -5,19 +6,26 @@ const filterFields = ["pisciculturaId", "estado", "desde", "hasta", "page", "pag
 export const EVENTO_VISTAS = ["tarjetas", "tabla"] as const;
 export type EventoVista = (typeof EVENTO_VISTAS)[number];
 type VistaContext = { vista: EventoVista };
-export type EventoFilterValues = Record<(typeof filterFields)[number], string> & VistaContext;
+export type EventoFilterValues = Record<(typeof filterFields)[number] | "dia", string> & VistaContext;
 
 export type EventoOperation = "nuevo" | "editar" | "cerrar" | "reabrir" | "eliminar";
 export type EventoPanel = { mode: "nuevo" } | { mode: Exclude<EventoOperation, "nuevo"> | "detalle"; id: string };
 
 export function parseEventoSearch(raw: EventoSearchParams) {
-  const parsed = validateEventoFilters(raw);
+  const hasDia = raw.dia !== undefined && raw.dia !== "";
+  const dia = typeof raw.dia === "string" ? raw.dia : "";
+  const dayWindow = hasDia ? eventoDiaWindow(dia) : null;
+  const parsed = validateEventoFilters(hasDia ? { ...raw, desde: undefined, hasta: undefined } : raw);
+  const errors: typeof parsed.errors & { dia?: string } = { ...parsed.errors };
+  if (hasDia && !dayWindow) {
+    errors.dia = Array.isArray(raw.dia) ? "Indica un solo día." : "Ingresa una fecha válida (AAAA-MM-DD).";
+  }
   const filters = Object.fromEntries(filterFields.map((field) => {
-    const value = raw[field];
+    const value = hasDia && (field === "desde" || field === "hasta") ? undefined : raw[field];
     return [field, typeof value === "string" ? value : value?.[0] ?? ""];
-  })) as Omit<EventoFilterValues, "vista">;
+  })) as Omit<EventoFilterValues, "dia" | "vista">;
   const vista: EventoVista = raw.vista === "tabla" ? "tabla" : "tarjetas";
-  const values = { ...filters, vista };
+  const values = { ...filters, dia: dayWindow ? dia : "", vista };
 
   let panel: EventoPanel | undefined;
   let panelError: string | undefined;
@@ -29,7 +37,10 @@ export function parseEventoSearch(raw: EventoSearchParams) {
       panel = { mode: mode ?? "detalle", id };
     } else panelError = "La acción o el identificador del evento no es válido.";
   }
-  return { ...parsed, values, panel, panelError };
+  const result = errors.dia ? {} : parsed.data && dayWindow
+    ? { data: { ...parsed.data, ...dayWindow } }
+    : parsed;
+  return { ...result, errors, values, panel, panelError };
 }
 
 export function lastEventoPage(total: number, pageSize: number) {
@@ -39,7 +50,8 @@ export function lastEventoPage(total: number, pageSize: number) {
 export function eventosHref(values: VistaContext & Partial<EventoFilterValues>, { page = 1, panel }: { page?: number; panel?: EventoPanel } = {}) {
   const search = new URLSearchParams();
   search.set("vista", values.vista);
-  for (const field of ["pisciculturaId", "estado", "desde", "hasta", "pageSize"] as const) {
+  for (const field of ["pisciculturaId", "estado", "dia", "desde", "hasta", "pageSize"] as const) {
+    if (values.dia && (field === "desde" || field === "hasta")) continue;
     const value = values[field]?.trim();
     if (value && !(field === "estado" && value === "todos") && !(field === "pageSize" && Number(value) === EVENTO_PAGE_SIZE)) {
       search.set(field, value);

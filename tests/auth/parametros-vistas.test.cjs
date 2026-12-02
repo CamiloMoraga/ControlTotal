@@ -164,7 +164,7 @@ test("ficha autorizada: render real, 19 filas por sistema, semana completa y ane
   assert.match(heading ?? "", />Control Total · Ficha de Crianza Semanal · Santa Juana<\/span>/);
   assert.match(html, /Lunes 28\/02\/2028 – Domingo 05\/03\/2028/);
   const resumen = html.match(/<table class="ficha-tabla ficha-resumen">([\s\S]*?)<\/table>/)[1];
-  const grupos = [...resumen.matchAll(/<tbody>([\s\S]*?)<\/tbody>/g)].map(([, cuerpo]) => cuerpo);
+  const grupos = [...resumen.matchAll(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/g)].map(([, cuerpo]) => cuerpo);
   assert.deepEqual(grupos.map((cuerpo) => cuerpo.match(/scope="rowgroup"[^>]*>([^<]*)<\/th>/)[1]),
     ["Hatchery", "Fry", "Ongrowing", "Smolt 1", "Smolt 2"]);
   assert.deepEqual(grupos.map((cuerpo) => [...cuerpo.matchAll(/<tr\b/g)].length), [3, 4, 4, 4, 4]);
@@ -244,7 +244,7 @@ test("ficha: fecha repetida vuelve a hoy de Santiago; error de consulta no publi
   const html = renderToStaticMarkup(vista);
   assert.match(html, /La fecha de la URL no es válida/);
   assert.match(html, /No se pudo consultar la Ficha de Crianza/);
-  assert.doesNotMatch(html, /detalle del driver privado|Exportar CSV|Exportar PDF|Modo captura/);
+  assert.doesNotMatch(html, /detalle del driver privado|Exportar CSV|Exportar PDF|Copiar captura/);
   assert.equal(enlaceFicha(html, "Corregir URL"), `${ficha}?fecha=${vista.props.hoy}&sistema=FRY`);
 });
 

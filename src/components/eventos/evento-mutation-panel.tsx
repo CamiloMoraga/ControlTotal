@@ -2,18 +2,18 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useContext, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { useActionState, useContext, useEffect, useLayoutEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import {
   closeEventoAction, createEventoAction, deleteEventoAction, reopenEventoAction, updateEventoAction, type EventoActionState,
 } from "@/app/(app)/eventos/actions";
-import { eventoDateLabel, eventoDuration } from "@/lib/eventos/datetime";
+import { eventoDuration } from "@/lib/eventos/datetime";
 import { collectEstanqueChips } from "@/lib/eventos/estanque-chips";
 import { eventosHref, type EventoFilterValues, type EventoOperation } from "@/lib/eventos/search";
 import { parseEventoId } from "@/lib/eventos/validation";
-import { EventoStatus, EventoTipoBadge } from "./evento-display";
+import { EventoStatus, EventoTime, EventoTipoBadge } from "./evento-display";
 import type { EventoEditorSource } from "./evento-editor-types";
 import { EventoCloseFields, EventoFormFields } from "./evento-form";
-import { EventoDeletionNoticeContext } from "./evento-mutation-panel.feedback";
+import { EventoMutationNoticeContext } from "./evento-mutation-panel.feedback";
 import { alertClass, buttonDestructive, buttonPrimary, buttonSecondary, eventLabelClass } from "./evento-styles";
 
 type PanelActionState = EventoActionState & { outcomeUncertain?: true };
@@ -62,8 +62,9 @@ export function EventoMutationPanel({ mode, latest, readFailed, listHref, detail
   const returnFocus = useRef<HTMLElement | null>(null);
   const router = useRouter();
   const deleting = mode === "eliminar";
-  const announceDeletion = useContext(EventoDeletionNoticeContext);
-  const navigatedAfterDeletion = useRef(false);
+  const announce = useContext(EventoMutationNoticeContext);
+  const navigatedAfterSuccess = useRef(false);
+  const retriedDeleteRead = useRef(false);
 
   const [state, action, pending] = useActionState<PanelActionState, FormData>(async (previous, form) => {
     try {
@@ -87,22 +88,19 @@ export function EventoMutationPanel({ mode, latest, readFailed, listHref, detail
   const current = latest && latest.mode !== "nuevo" ? latest.event : null;
   const versionChanged = !!original && !!current && original.expectedUpdatedAt !== current.expectedUpdatedAt;
   const missing = !!original && !current && !readFailed;
-  const deletionSucceeded = deleting && state.ok === true;
-  const deletionMissing = deleting && !deletionSucceeded && (missing || state.code === "NOT_FOUND");
+  const succeeded = state.ok === true;
+  const deletionMissing = deleting && !succeeded && (missing || state.code === "NOT_FOUND");
   const conflict = !deletionMissing && (state.code === "CONFLICT" || versionChanged);
   const canSubmit = !conflict && !missing && state.code !== "NOT_FOUND" && !state.errors.expectedUpdatedAt
     && (!deleting || (!readFailed && !refreshing && state.ok === null));
-  const deletionDestination = deletionSucceeded ? deleteReturnHref ?? (readFailed ? listHref : undefined) : undefined;
   const deleteFailureMessage = state.outcomeUncertain ? state.message
     : deletionMissing ? "El evento ya no está disponible. No se confirmó una eliminación con esta solicitud."
     : state.code === "UNAVAILABLE" ? "No se pudo eliminar el evento. Vuelve al listado para verificar su estado."
     : state.message;
-  const mustConfirmLeave = dirty && state.ok !== true;
-  const createdId = mode === "nuevo" && state.ok ? parseEventoId(state.id) : null;
+  const mustConfirmLeave = dirty && !succeeded;
+  const createdId = mode === "nuevo" && succeeded ? parseEventoId(state.id) : null;
   const savedDetailHref = createdId ? eventosHref(values, { page, panel: { mode: "detalle", id: createdId } }) : detailHref;
-  const headerEvent = state.ok === true || !original ? current ?? original : original;
-  const headerFinalizado = state.ok === true && (mode === "cerrar" || mode === "reabrir")
-    ? mode === "cerrar" : !!headerEvent?.fin;
+  const headerEvent = original ?? current;
 
   useEffect(() => {
     const element = dialog.current;
@@ -113,18 +111,37 @@ export function EventoMutationPanel({ mode, latest, readFailed, listHref, detail
   }, []);
 
   useEffect(() => {
-    if ((state.ok !== null || conflict || missing || (deleting && readFailed)) && !pending) {
+    if ((state.ok === false || conflict || missing || (deleting && readFailed)) && !pending && !succeeded) {
       (feedback.current ?? readError.current)?.focus();
     }
-  }, [state, pending, conflict, missing, deleting, readFailed]);
+  }, [state, pending, conflict, missing, deleting, readFailed, succeeded]);
+
+  useLayoutEffect(() => {
+    if (!succeeded) return;
+    dialog.current?.close();
+    const previous = returnFocus.current;
+    const target = previous?.isConnected && previous !== document.body ? previous
+      : document.getElementById("eventos-listado") ?? document.getElementById("eventos-contenido");
+    target?.focus({ preventScroll: true });
+  }, [succeeded]);
 
   useEffect(() => {
-    if (!deletionDestination || pending || navigatedAfterDeletion.current) return;
-    navigatedAfterDeletion.current = true;
-    announceDeletion?.({ href: deletionDestination, message: state.message });
-    dialog.current?.close();
-    router.replace(deletionDestination, { scroll: false });
-  }, [announceDeletion, deletionDestination, pending, router, state.message]);
+    if (!succeeded || pending || navigatedAfterSuccess.current) return;
+    if (deleting && !deleteReturnHref && !readFailed) {
+      if (refreshing) return;
+      // Si todavía llegó el listado anterior, releer una sola vez, sin mantener abierto el modal.
+      if (!retriedDeleteRead.current) {
+        retriedDeleteRead.current = true;
+        startRefresh(() => router.refresh());
+        return;
+      }
+    }
+    const href = deleting ? deleteReturnHref ?? listHref : savedDetailHref ?? listHref;
+    const showDetail = !deleting && !!savedDetailHref;
+    navigatedAfterSuccess.current = true;
+    announce?.({ href, message: state.message, focusId: showDetail ? "evento-detalle" : "eventos-listado" });
+    router.replace(href, { scroll: showDetail });
+  }, [announce, deleteReturnHref, deleting, listHref, pending, readFailed, refreshing, router, savedDetailHref, state.message, succeeded]);
 
   useEffect(() => {
     if (!mustConfirmLeave) return;
@@ -134,7 +151,7 @@ export function EventoMutationPanel({ mode, latest, readFailed, listHref, detail
   }, [mustConfirmLeave]);
 
   function leave(href: string) {
-    if (pending || inFlight.current || deletionSucceeded) return;
+    if (pending || inFlight.current || succeeded) return;
     if (mustConfirmLeave && !window.confirm("¿Salir del formulario y descartar tus cambios sin guardar?")) return;
     dialog.current?.close();
     if (returnFocus.current?.isConnected && returnFocus.current !== document.body) returnFocus.current.focus();
@@ -158,6 +175,8 @@ export function EventoMutationPanel({ mode, latest, readFailed, listHref, detail
     : latest.mode === "cerrar" ? "El evento ya está finalizado."
     : "El evento ya está abierto.";
 
+  if (succeeded) return <dialog ref={dialog} hidden />;
+
   return <dialog ref={dialog} aria-labelledby="evento-dialog-title"
     onCancel={(event) => { event.preventDefault(); leave(listHref); }}
     className={`fixed inset-0 m-auto max-h-[calc(100dvh_-_1rem)] w-[calc(100%_-_1rem)] overflow-hidden rounded-xl border border-border bg-surface p-0 text-foreground shadow-xl backdrop:bg-foreground/45 sm:max-h-[calc(100dvh_-_3rem)]
@@ -167,39 +186,34 @@ export function EventoMutationPanel({ mode, latest, readFailed, listHref, detail
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h2 ref={heading} id="evento-dialog-title" tabIndex={-1} className="text-xl font-semibold">{labels[mode].title}</h2>
-            {headerEvent ? <EventoStatus finalizado={headerFinalizado} /> : mode === "nuevo" &&
-              <span className="rounded-full border border-border bg-background px-2 py-0.5 text-xs">{state.ok ? "Guardado" : "Nuevo registro"}</span>}
+            {headerEvent ? <EventoStatus finalizado={!!headerEvent.fin} /> : mode === "nuevo" &&
+              <span className="rounded-full border border-border bg-background px-2 py-0.5 text-xs">Nuevo registro</span>}
           </div>
           {headerEvent && <p className="mt-1 text-sm text-muted wrap-anywhere">
-            {headerEvent.piscicultura} · Inicio: <time dateTime={headerEvent.inicio.iso}>{eventoDateLabel(headerEvent.inicio)}</time>
+            {headerEvent.piscicultura} · Inicio: <EventoTime date={headerEvent.inicio} />
           </p>}
         </div>
-        <button type="button" onClick={() => leave(listHref)} disabled={pending || deletionSucceeded} className={`${buttonSecondary} shrink-0`}
+        <button type="button" onClick={() => leave(listHref)} disabled={pending} className={`${buttonSecondary} shrink-0`}
           aria-label="Cerrar formulario">Cerrar</button>
       </header>
 
-      {state.ok === true || !opened ? <>
+      {!opened ? <>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:px-6"
           role="region" aria-label="Resultado de la acción" tabIndex={0}>
-          {state.ok === true
-            ? <div ref={feedback} tabIndex={-1} role="status" className="rounded-md bg-accent-soft p-3 text-sm font-medium text-accent">
-              {deletionSucceeded ? "Actualizando el listado…" : state.message}
-            </div>
-            : openable(latest) ? <p className="text-sm text-muted">La versión actual ya está disponible.</p>
+          {openable(latest) ? <p className="text-sm text-muted">La versión actual ya está disponible.</p>
             : <p ref={deleting ? readError : undefined} tabIndex={deleting ? -1 : undefined} role="alert" className={alertClass}>{noFormMessage}</p>}
         </div>
-        {!deletionSucceeded && <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3 sm:px-6">
+        <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3 sm:px-6">
           <button type="button" className={buttonSecondary} onClick={() => leave(listHref)}>Volver al listado</button>
-          {state.ok === true && savedDetailHref && <button type="button" onClick={() => leave(savedDetailHref)} className={buttonPrimary}>Ver detalle del evento</button>}
-          {state.ok !== true && openable(latest) &&
+          {openable(latest) &&
             <button type="button" className={buttonPrimary} onClick={() => { heading.current?.focus(); setOpened(latest); }}>
               {deleting ? "Revisar eliminación" : "Abrir formulario"}
             </button>}
-          {state.ok !== true && readFailed &&
+          {readFailed &&
             <button type="button" onClick={refresh} disabled={refreshing} className={buttonSecondary}>{refreshing ? "Cargando…" : "Reintentar lectura"}</button>}
-          {state.ok !== true && !deleting && detailHref &&
+          {!deleting && detailHref &&
             <button type="button" onClick={() => leave(detailHref)} className={buttonSecondary}>Ver detalle del evento</button>}
-        </footer>}
+        </footer>
       </> : <form action={action} onSubmit={submit} onChange={() => setDirty(true)} aria-busy={pending} autoComplete="off"
         className="flex min-h-0 flex-1 flex-col">
         {original && <input type="hidden" name="expectedUpdatedAt" value={original.expectedUpdatedAt} />}
@@ -226,7 +240,7 @@ export function EventoMutationPanel({ mode, latest, readFailed, listHref, detail
               {refreshing ? "Consultando…" : state.outcomeUncertain ? "Consultar sin reenviar" : "Consultar versión actual"}
             </button>
             {reviewing && !refreshing && !readFailed && current && <p className="text-sm text-muted">
-              Revisión consultada: <time dateTime={current.expectedUpdatedAt}>{current.expectedUpdatedAt}</time> · {current.fin ? "Finalizado" : "Abierto"}.
+              Revisión consultada: <EventoTime date={new Date(current.expectedUpdatedAt)} /> · {current.fin ? "Finalizado" : "Abierto"}.
             </p>}
             {detailHref && (!deleting || (reviewing && !refreshing && !readFailed && current && !state.outcomeUncertain)) && <Link href={detailHref} target="_blank" rel="noopener" prefetch={false}
               className="text-sm font-medium text-accent underline">Ver detalle actual en otra pestaña</Link>}
@@ -238,7 +252,7 @@ export function EventoMutationPanel({ mode, latest, readFailed, listHref, detail
               <EventoCloseFields inicio={opened.event.inicio} errors={state.errors} asOf={asOf} onDirty={() => setDirty(true)} />}
             {opened.mode === "reabrir" && <div className="space-y-2 text-sm">
               {opened.event.fin && <>
-                <p>Fin registrado: <time dateTime={opened.event.fin.iso}>{eventoDateLabel(opened.event.fin)}</time>.</p>
+                <p>Fin registrado: <EventoTime date={opened.event.fin} />.</p>
                 <p>Duración registrada: {eventoDuration(Date.parse(opened.event.inicio.iso), Date.parse(opened.event.fin.iso), asOf) ?? "—"}.</p>
               </>}
               <p>¿Confirmas reabrir el evento? Se quitará su fecha de fin, volverá a quedar abierto y el cambio quedará registrado en Auditoría.</p>

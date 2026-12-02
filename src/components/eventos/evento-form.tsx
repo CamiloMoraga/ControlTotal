@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { eventoDateInputValue, eventoDateNeedsOffset, eventoDateValue, eventoDuration, type EventoDateValue } from "@/lib/eventos/datetime";
+import { eventoDateInputValue, eventoDateValue, eventoDuration, type EventoDateValue } from "@/lib/eventos/datetime";
 import { ESTANQUES_PENDIENTES, mergeEstanqueChips } from "@/lib/eventos/estanque-chips";
 import {
   EVENTO_LIMITS, EVENTO_TIPOS, parseEventoDateTime, type EventoFieldErrors, type EventoReferencia,
 } from "@/lib/eventos/validation";
 import type { EventoEditorSource, EventoOption } from "./evento-editor-types";
+import { eventoFechaError } from "./evento-display";
 import { buttonSecondary, inputClass, inputControlClass, tipoTone } from "./evento-styles";
 
 type Field = keyof EventoFieldErrors;
@@ -27,61 +28,38 @@ function FieldLayout({ name, errors, label, required, help, children }: ErrorPro
 }
 
 function useDateDraft(original?: EventoDateValue | null) {
-  const [draft, setDraft] = useState<{ local: string; offset: string; captured?: EventoDateValue }>(() => ({
-    local: original?.local ?? "", offset: "",
+  const [draft, setDraft] = useState<{ local: string; captured?: EventoDateValue }>(() => ({
+    local: original?.local ?? "",
   }));
-  const anchored = draft.captured ?? original;
-  const serialized = draft.local ? eventoDateInputValue(draft.local, draft.offset, anchored) : "";
-  return { draft, setDraft, anchored, serialized };
+  const { local, captured } = draft;
+  const serialized = local ? eventoDateInputValue(local, "", captured ?? original) : "";
+  return { local, setDraft, serialized };
 }
 
 function EventoDateField({ name, label, errors, date, required, onDirty }: {
   name: "inicio" | "fin"; label: string; errors: EventoFieldErrors;
   date: ReturnType<typeof useDateDraft>; required?: boolean; onDirty: () => void;
 }) {
-  const { draft: { local, offset, captured }, setDraft, anchored, serialized } = date;
-  const disclosure = useRef<HTMLDetailsElement>(null);
-  const error = errors[name];
-  const serverOffsetError = error?.includes("America/Santiago") && error.includes("offset");
-  const actual = anchored && serialized === anchored.iso ? anchored.offset : undefined;
-  const help = !required && name === "fin" ? "Déjalo vacío si el evento queda abierto." : "Fecha y hora de Santiago.";
-  useEffect(() => {
-    if (disclosure.current && (offset || captured || serverOffsetError || eventoDateNeedsOffset(local))) {
-      disclosure.current.open = true;
-    }
-  }, [offset, captured, error, serverOffsetError, local]);
-  return <div className="min-w-0 space-y-2">
-    <FieldLayout name={name} errors={errors} label={label} required={required} help={help}>
+  const { local, setDraft, serialized } = date;
+  const parsed = serialized ? parseEventoDateTime(serialized) : undefined;
+  const error = eventoFechaError(parsed && !parsed.ok ? parsed.message : errors[name]);
+  const dateErrors = { ...errors, [name]: error };
+  const help = `Horario chileno (Santiago).${!required && name === "fin" ? " Déjalo vacío si el evento queda abierto." : ""}`;
+  return <div className="min-w-0">
+    <FieldLayout name={name} errors={dateErrors} label={label} required={required} help={help}>
       <div className="flex items-start gap-2">
         <input type="datetime-local" step="0.001" id={fieldId(name)} required={required} className={inputClass}
-          value={local} onChange={(event) => setDraft({ local: event.target.value, offset: "" })}
-          aria-invalid={!!error} aria-describedby={describedBy({ name, errors, help })} />
+          value={local} onChange={(event) => setDraft({ local: event.target.value })}
+          aria-invalid={!!error} aria-describedby={describedBy({ name, errors: dateErrors, help })} />
         <button type="button" className={`${buttonSecondary} mt-1.5 shrink-0 px-2.5!`}
           aria-label={`Usar ahora como ${label.toLowerCase()}`}
           onClick={() => {
             const now = eventoDateValue(new Date());
-            setDraft({ local: now.local, offset: "", captured: now });
-            if (disclosure.current) disclosure.current.open = true;
+            setDraft({ local: now.local, captured: now });
             onDirty();
           }}>Ahora</button>
       </div>
     </FieldLayout>
-    <details ref={disclosure} className="rounded-md border border-border px-2.5 py-1.5 text-xs">
-      <summary className="cursor-pointer font-medium text-accent focus-visible:outline-2 focus-visible:outline-accent">
-        Offset de {name}{actual ? ` (${actual})` : " (opcional)"}
-      </summary>
-      <div className="max-w-xs py-2">
-        <label htmlFor={`${fieldId(name)}-offset`} className="sr-only">Offset de {name}</label>
-        <input id={`${fieldId(name)}-offset`} className={inputClass} value={offset} maxLength={6} autoComplete="off"
-          spellCheck={false} placeholder={actual?.replace("UTC", "") || "-04:00"}
-          onChange={(event) => { const value = event.target.value; setDraft((current) => ({ ...current, offset: value })); }}
-          aria-invalid={!!serverOffsetError} aria-describedby={`${fieldId(name)}-offset-help${serverOffsetError ? ` ${errorId(name)}` : ""}`} />
-        <p id={`${fieldId(name)}-offset-help`} className="mt-1 text-muted">
-          Si la hora se repite o no existe en Santiago, indica ±HH:mm o Z.
-          {actual && " Si lo dejas vacío, se conserva el instante indicado."}
-        </p>
-      </div>
-    </details>
     <input type="hidden" name={name} value={serialized} />
   </div>;
 }

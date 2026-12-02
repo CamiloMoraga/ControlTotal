@@ -6,6 +6,61 @@ const santiago = new Intl.DateTimeFormat("en-US", {
   second: "2-digit", fractionalSecondDigits: 3, hourCycle: "h23", timeZoneName: "longOffset",
 });
 
+const santiagoDay = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Santiago", calendar: "gregory", numberingSystem: "latn",
+  year: "numeric", month: "2-digit", day: "2-digit", era: "short",
+});
+const dayMs = 86_400_000;
+
+function civilDay(dia: string) {
+  if (dia.length !== 10 || !/^\d{4}-\d{2}-\d{2}$/.test(dia)) return null;
+  const parsed = parseEventoDateTime(`${dia}T00:00Z`);
+  return parsed.ok ? parsed.value : null;
+}
+
+function santiagoCivilDay(instant: number) {
+  const { year, month, day, era } = Object.fromEntries(
+    santiagoDay.formatToParts(instant).map(({ type, value }) => [type, value]),
+  );
+  // UTC solo representa la fecha civil, no el instante de su inicio en Santiago.
+  const date = new Date(0);
+  return date.setUTCFullYear(era === "BC" ? 1 - Number(year) : Number(year), Number(month) - 1, Number(day));
+}
+
+export function eventoSantiagoDia(now = new Date()) {
+  return new Date(santiagoCivilDay(now.getTime())).toISOString().slice(0, 10);
+}
+
+export function sumarEventoDias(dia: string, days: -1 | 1) {
+  const civil = civilDay(dia);
+  if (!civil) return null;
+  civil.setUTCDate(civil.getUTCDate() + days);
+  return civil.getUTCFullYear() >= 1 && civil.getUTCFullYear() <= 9999
+    ? civil.toISOString().slice(0, 10) : null;
+}
+
+function startOfSantiagoDay(civil: number) {
+  // Los cambios de hora de Santiago saltan o repiten horas, no retroceden
+  // a una fecha civil que ya terminó. Busca el primer instante de la fecha.
+  let low = civil - dayMs;
+  let high = civil + dayMs;
+  while (high - low > 1) {
+    const middle = low + Math.floor((high - low) / 2);
+    if (santiagoCivilDay(middle) < civil) low = middle;
+    else high = middle;
+  }
+  return santiagoCivilDay(high) === civil ? new Date(high) : null;
+}
+
+export function eventoDiaWindow(dia: string) {
+  const civil = civilDay(dia);
+  if (!civil) return null;
+  const desde = startOfSantiagoDay(civil.getTime());
+  civil.setUTCDate(civil.getUTCDate() + 1);
+  const hasta = startOfSantiagoDay(civil.getTime());
+  return desde && hasta ? { desde, hasta } : null;
+}
+
 export function eventoDateValue(date: Date) {
   const parts = Object.fromEntries(santiago.formatToParts(date).map(({ type, value }) => [type, value]));
   return {

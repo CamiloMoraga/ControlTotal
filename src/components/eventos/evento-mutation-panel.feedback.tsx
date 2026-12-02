@@ -2,34 +2,42 @@
 
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
 
-type DeletionNotice = { href: string; message: string };
-export const EventoDeletionNoticeContext = createContext<((notice: DeletionNotice) => void) | null>(null);
+type MutationNotice = { href: string; message: string; focusId: "evento-detalle" | "eventos-listado" };
+export const EventoMutationNoticeContext = createContext<((notice: MutationNotice) => void) | null>(null);
 
-// El aviso sobrevive al desmontaje del modal y se muestra solo en el destino de esta eliminación.
-export function EventoDeletionFeedback({ listHref, children, className }: {
-  listHref?: string; children: ReactNode; className: string;
+// El aviso sobrevive al desmontaje del modal, pero no a una navegación posterior.
+export function EventoMutationFeedback({ routeHref, children, className }: {
+  routeHref: string; children: ReactNode; className: string;
 }) {
-  const [notice, announce] = useState<DeletionNotice | null>(null);
-  const [previousHref, setPreviousHref] = useState(listHref);
-  const status = useRef<HTMLParagraphElement>(null);
+  const [notice, announce] = useState<MutationNotice | null>(null);
+  const [previousHref, setPreviousHref] = useState(routeHref);
+  const focusedNotice = useRef<MutationNotice | null>(null);
 
-  if (listHref !== previousHref) {
-    setPreviousHref(listHref);
-    if (notice && notice.href !== listHref) announce(null);
+  if (routeHref !== previousHref) {
+    setPreviousHref(routeHref);
+    if (notice && notice.href !== routeHref) announce(null);
   }
 
-  const message = notice && notice.href === listHref ? notice.message : undefined;
+  const visible = notice?.href === routeHref ? notice : null;
   useEffect(() => {
-    if (!message) return;
-    const target = document.getElementById("eventos-listado") ?? status.current;
-    target?.focus();
-  }, [listHref, message]);
+    if (!visible) return;
+    if (focusedNotice.current !== visible) {
+      focusedNotice.current = visible;
+      const destination = document.getElementById(visible.focusId);
+      const target = destination?.hasAttribute("tabindex") ? destination : document.getElementById("eventos-listado");
+      (target ?? document.getElementById("eventos-contenido"))?.focus({ preventScroll: true });
+    }
+    const timeout = window.setTimeout(() => {
+      announce((current) => current === visible ? null : current);
+    }, 1_500);
+    return () => window.clearTimeout(timeout);
+  }, [visible]);
 
-  return <EventoDeletionNoticeContext.Provider value={announce}>
-    <p ref={status} tabIndex={-1} role="status"
-      className={message ? "mb-5 rounded-md bg-accent-soft p-3 text-sm font-medium text-accent" : "sr-only"}>
-      {message}
+  return <EventoMutationNoticeContext.Provider value={announce}>
+    <p role="status" aria-live="polite" aria-atomic="true"
+      className={visible ? "pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto w-fit max-w-[calc(100%_-_2rem)] rounded-md border border-accent/30 bg-accent-soft px-4 py-3 text-sm font-semibold text-accent shadow-lg wrap-anywhere" : "sr-only"}>
+      {visible?.message}
     </p>
-    <div className={className}>{children}</div>
-  </EventoDeletionNoticeContext.Provider>;
+    <div id="eventos-contenido" tabIndex={-1} className={className}>{children}</div>
+  </EventoMutationNoticeContext.Provider>;
 }
