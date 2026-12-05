@@ -15,14 +15,9 @@ export const modules = {
     description: "Estado e historial de cámaras por piscicultura.",
   },
   diario: {
-    href: "/reportes/diario",
-    title: "Reporte Diario",
-    description: "Registro operacional por turno y piscicultura.",
-  },
-  unificado: {
-    href: "/reportes/unificado",
-    title: "Reporte Unificado",
-    description: "Consolidación diaria de novedades e incidencias.",
+    href: "/reportes",
+    title: "Reporte",
+    description: "Jornada consolidada de novedades e incidencias por piscicultura.",
   },
   eventos: {
     href: "/eventos",
@@ -60,7 +55,7 @@ export const parametrosNavigation = [
 
 export const navigationGroups = [
   { title: "Operación", items: ["inicio", "parametros", "camaras"] },
-  { title: "Reportes", items: ["diario", "unificado", "eventos"] },
+  { title: "Reportes", items: ["diario", "eventos"] },
   { title: "Análisis", items: ["historico", "estadisticas"] },
   { title: "Sistema", items: ["configuracion", "auditoria"] },
 ] as const satisfies ReadonlyArray<{

@@ -204,6 +204,55 @@ aside a:focus-visible {
   }
 }
 
+.reporte-solo-impresion {
+  display: none;
+}
+
+@page reporte {
+  margin: 12mm;
+}
+
+@media print {
+  body:has(#contenido .reporte) {
+    page: reporte;
+    min-width: 0;
+    margin: 0;
+    background: white;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  body:has(#contenido .reporte) > div:has(#contenido),
+  body:has(#contenido .reporte) div:has(> #contenido),
+  body:has(#contenido .reporte) #contenido {
+    display: block;
+    width: auto;
+    max-width: none;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  body:has(#contenido .reporte) > div:has(#contenido) > :is(aside, a[href="#contenido"]),
+  body:has(#contenido .reporte) div:has(> #contenido) > :is(header, nav),
+  body:has(#contenido .reporte) nextjs-portal,
+  .reporte :is(.reporte-solo-pantalla, a, button) {
+    display: none;
+  }
+
+  .reporte-solo-impresion {
+    display: block;
+  }
+
+  .reporte :is(header, h2, h3, h4, dt) {
+    break-after: avoid;
+  }
+
+  .reporte :is(.reporte-evento, .reporte-centro-impresion) {
+    break-inside: avoid;
+  }
+}
+
 @page ficha-crianza {
   size: landscape;
   margin: 10mm;

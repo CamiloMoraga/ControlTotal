@@ -5,7 +5,6 @@ const paths: Record<ModuleId, string> = {
   parametros: "M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6",
   camaras: "M3 7h12v12H3V7Zm12 4 6-4v12l-6-4M6 4h6",
   diario: "M5 4h14v17H5V4Zm3-2v4m8-4v4M8 10h8m-8 4h8m-8 4h4",
-  unificado: "M8 3h11v14H8V3ZM5 7H3v14h12v-2m-4-12h5m-5 4h5",
   eventos: "m12 3 10 18H2L12 3Zm0 6v5m0 3v1",
   historico: "M3 10a9 9 0 1 1 1 7M3 4v6h6m3-4v6l4 2",
   estadisticas: "M4 3v18h17M8 17v-5m5 5V7m5 10V4",

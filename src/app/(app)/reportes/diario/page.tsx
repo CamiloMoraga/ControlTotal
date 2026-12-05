@@ -1,10 +1,9 @@
-import { ModulePlaceholder } from "@/components/layout/module-placeholder";
+import { redirect } from "next/navigation";
 import { requireAuthorizedUser } from "@/lib/auth";
-import { modules } from "@/lib/navigation";
+import { fechaReporteValida, reporteHref } from "@/lib/reportes/presentation";
 
-export const metadata = { title: `${modules.diario.title} | Control Total` };
-
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ fecha?: string | string[] }> }) {
   await requireAuthorizedUser();
-  return <ModulePlaceholder module="diario" />;
+  const { fecha } = await searchParams;
+  redirect(reporteHref(fechaReporteValida(fecha) ? fecha : undefined));
 }

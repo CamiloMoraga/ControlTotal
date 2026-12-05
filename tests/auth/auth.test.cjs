@@ -8,7 +8,7 @@ const { moduleLoader } = require("./load-module.cjs");
 const allowedEmail = "operator@example.test";
 const eventoId = "96b516de-4cf6-454b-b558-241844258d84";
 const motivoHistoricoId = "945997b0-0cf0-4133-9773-d16b4a166a65";
-const pages = ["", "parametros", "camaras", "reportes/diario", "reportes/unificado",
+const pages = ["", "parametros", "camaras", "reportes", "reportes/diario", "reportes/unificado",
   "eventos", "historico", "estadisticas", "configuracion", "auditoria"];
 
 function environment(t) {
@@ -245,7 +245,13 @@ for (const page of pages) {
     const { state, load } = fixture(t);
     const Page = load(`src/app/(app)/${page ? `${page}/` : ""}page.tsx`).default;
     const props = { searchParams: Promise.resolve({}) };
-    assert.ok(await Page(props));
+    if (page === "reportes") {
+      await assert.rejects(Page(props), (error) => /^\/reportes\?fecha=\d{4}-\d{2}-\d{2}$/.test(error.destination));
+    } else if (page === "reportes/diario" || page === "reportes/unificado") {
+      await assert.rejects(Page(props), redirectedTo("/reportes"));
+    } else {
+      assert.ok(await Page(props));
+    }
     state.user.email = "other@example.test";
     await assert.rejects(Page(props), redirectedTo("/login?reason=denied"));
     state.user = null;
