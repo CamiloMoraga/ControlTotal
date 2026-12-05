@@ -8,7 +8,8 @@ const { moduleLoader } = require("./load-module.cjs");
 const load = moduleLoader();
 const { crearColaReporte, reporteCoincideConEnvio, valorBorrador } = load("src/lib/reportes/autosave-ui.ts");
 const { editarFormatoNovedades } = load("src/lib/reportes/novedades-ui.ts");
-const { editarEventoHref } = load("src/lib/reportes/presentation.ts");
+const { editarEventoHref, resumenCentrosReporte, indicadoresReporte, coincideFiltroReporte, estadoCentroReporte,
+  detalleVisualReporte, camposTecnicosReporte } = load("src/lib/reportes/presentation.ts");
 const { generarReportePng, entregarReportePng, nombreReportePng } = load("src/lib/reportes/export-png.ts");
 const { parseEventoSearch } = load("src/lib/eventos/search.ts");
 const fecha = "2026-12-03";
@@ -53,6 +54,24 @@ function datosFormato() {
     centro(b, "PCC", { codigo: "PCC" }),
     centro(c, "Los Cipreses", { codigo: "LOS_CIPRESES", activa: false }),
   ];
+  return data;
+}
+const nombres = ["Santa Juana", "Rahue", "PCC", "Trafún", "Liquiñe", "Los Cipreses"];
+const identificador = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+function datosSeis() {
+  const data = datosFormato();
+  const codigos = ["SANTA_JUANA", "RAHUE", "PCC", "TRAFUN", "LIQUINE", "LOS_CIPRESES"];
+  const paraCentro = (n, i, extra) => ({ ...eventoCompleto, id: identificador(100 + i),
+    pisciculturaId: identificador(n), ...extra });
+  data.pisciculturas = nombres.map((nombre, i) => centro(identificador(i), nombre, {
+    codigo: codigos[i], activa: i !== 5, novedades: ["  Aviso del centro  ", " \n ", null, "", "\n Otra nota ", null][i],
+    eventos: [
+      [paraCentro(0, 0, { ocurrencias: 99, tipo: "Falla" }), paraCentro(0, 1, { tipo: null }),
+        paraCentro(0, 2, { fin: data.cabecera.ventana.periodoFin })],
+      [paraCentro(1, 3, { fin: "2026-12-03T12:45:00.000Z" })],
+      [paraCentro(2, 4, { tipo: "Incidencia" })],
+    ][i] ?? [],
+  }));
   return data;
 }
 const lectura = (id, data) => ({ id, data });
@@ -210,7 +229,7 @@ test("Editor: una sola barra de formato para todas las novedades, no una por cen
   assert.equal(botones.filter((texto) => texto === "Viñetas").length, 1);
 });
 
-test("WEB y PDF: rango confirmado exacto, orden, códigos invisibles y tarjeta con título, área y color", () => {
+test("WEB y PDF: rango confirmado exacto, orden, códigos invisibles y tarjeta con parámetro, área y estado", () => {
   const data = datosFormato();
   const { ReporteEditor } = editorFixture({}, data);
   const { ReporteImpresion } = moduleLoader({ "next/link": enlace })("src/components/reportes/reporte-contenido.tsx");
@@ -220,28 +239,67 @@ test("WEB y PDF: rango confirmado exacto, orden, códigos invisibles y tarjeta c
   for (const html of [web, pdf]) {
     assert.ok(html.includes(rangoConfirmado));
     assert.doesNotMatch(html, /\(Santiago\)|Rango 24h|SANTA_JUANA|LOS_CIPRESES/);
-    assert.equal([...html.matchAll(/>PCC</g)].length, 1);
-    assert.deepEqual([...html.matchAll(/<h2\b[^>]*>(Santa Juana|PCC|Los Cipreses)<\/h2>/g)].map((m) => m[1]),
+    assert.deepEqual([...html.matchAll(/<h3\b[^>]*>(Santa Juana|PCC|Los Cipreses)<\/h3>/g)].map((m) => m[1]),
       ["Santa Juana", "PCC", "Los Cipreses"]);
     assert.match(html, /Centro histórico \(inactivo\)/);
-    assert.match(html, /<h4\b[^>]*>Bajo caudal<\/h4>/);
+    assert.match(html, /<h5\b[^>]*>Oxígeno<\/h5>/);
+    assert.match(html, />Bajo caudal<\/p>/);
     assert.match(html, /Área: Captación/);
-    assert.match(html, /VALOR:<\/span> 5\.2 mg\/L/);
-    assert.match(html, /border-left-color:#b45309/);
-    assert.match(html, /background-color:#fffbeb;color:#92400e/);
+    assert.match(html, /Valor medido<\/span>5\.2 mg\/L/);
+    assert.match(html, /<li data-tono="abierto"[^>]*>[\s\S]*?En curso/);
+    assert.match(html, /<strong>Duración: 1h 5m<\/strong>/);
   }
   assert.ok(pdf.includes(tituloExportado));
   assert.doesNotMatch(pdf, /<(?:a|button|nav)\b/);
 });
 
-test("PDF: el rango confirmado tiene su propia píldora con fondo y borde", () => {
+test("PDF: el rango confirmado tiene su propia píldora", () => {
   const { ReporteImpresion } = moduleLoader({ "next/link": enlace })("src/components/reportes/reporte-contenido.tsx");
   const html = renderToStaticMarkup(createElement(ReporteImpresion, { data: datosFormato() }));
   const clase = [...html.matchAll(/<(?:p|span|div)\b[^>]*class="([^"]+)"[^>]*>([^<]+)<\/(?:p|span|div)>/g)]
     .find(([, , texto]) => texto === rangoConfirmado)?.[1] ?? "";
-  assert.match(clase, /(?:^|\s)rounded-full(?:\s|$)/);
-  assert.match(clase, /(?:^|\s)border(?:\s|$)/);
-  assert.match(clase, /(?:^|\s)bg-\S+/);
+  assert.match(clase, /(?:^|\s)reporte-pill(?:\s|$)/);
+});
+
+test("Consolidado: KPI, filtros y estados dependen de eventos, fin nulo y novedades recortadas", () => {
+  const { pisciculturas } = datosSeis();
+  const valores = [6, 3, 3, 2];
+  assert.deepEqual(resumenCentrosReporte(pisciculturas), { centros: 6, activos: 3, conIncidencias: 3, sinFallas: 3, novedades: 2 });
+  assert.deepEqual(indicadoresReporte(pisciculturas).map(({ valor }) => valor), valores);
+  assert.deepEqual(indicadoresReporte([]).map(({ valor }) => valor), [0, 0, 0, 0]);
+  for (const [filtro, seleccion] of [["all", nombres], ["alert", nombres.slice(0, 3)], ["ok", nombres.slice(3)]]) {
+    assert.deepEqual(pisciculturas.filter((item) => coincideFiltroReporte(item, filtro)).map(({ nombre }) => nombre), seleccion);
+  }
+  assert.deepEqual(pisciculturas.map((item) => estadoCentroReporte(item).estado),
+    ["abierto", "cerrado", "abierto", "sinFallas", "sinFallas", "sinFallas"]);
+  assert.equal(estadoCentroReporte(pisciculturas[0], true).etiqueta, "2 Incidencias activas");
+  assert.equal(estadoCentroReporte(pisciculturas[2], true).etiqueta, "1 Incidencia activa");
+  assert.equal(estadoCentroReporte(pisciculturas[1]).etiqueta, "1 Finalizada");
+  assert.equal(estadoCentroReporte({ eventos: Array(2).fill(pisciculturas[1].eventos[0]) }).etiqueta, "2 Finalizadas");
+});
+
+test("Web y print: el estado y la duración total se distinguen del corte; datos técnicos e históricos", () => {
+  const { ReporteEventoTarjeta } = moduleLoader({ "next/link": enlace })("src/components/reportes/reporte-contenido.tsx");
+  for (const [fin, finVisible, total] of [[null, "En curso", null], ["2026-12-02T04:15:00Z", "02/12/2026 01:15", "1h 30m"],
+    ["2026-12-03T11:45:00Z", "03/12/2026 08:45", "33h 0m"], ["2026-12-03T12:45:00Z", "03/12/2026 09:45", "34h 0m"]]) {
+    const actual = { ...eventoCompleto, fin, tipo: "Falla" };
+    const estado = fin === null ? "En curso" : "Finalizado";
+    const tono = fin === null ? "abierto" : "cerrado";
+    const visual = detalleVisualReporte(actual);
+    assert.deepEqual([visual.estado, visual.estadoVisual, visual.corte, visual.total, visual.parametro, visual.valor],
+      [estado, tono, "Duración: 1h 5m", total, "Oxígeno", "5.2 mg/L"]);
+    const tecnicos = Object.fromEntries(camposTecnicosReporte(actual));
+    assert.equal(tecnicos.Fin, finVisible);
+    assert.equal(tecnicos["Motivo / Sub-motivo"], "Motivo histórico (inactivo) / Bajo caudal");
+    assert.equal(tecnicos.Parámetro, "Oxígeno (mg/L)");
+    for (const imprimir of [false, true]) {
+      const html = renderToStaticMarkup(createElement(ReporteEventoTarjeta, { evento: actual, imprimir }));
+      assert.ok(html.includes(`data-tono="${tono}"`) && html.includes(`>${estado}</span>`));
+      assert.match(html, /<strong>Duración: 1h 5m<\/strong>/);
+      if (total) assert.ok(html.includes(`Duración total: ${total}`) && html.includes(finVisible));
+      else assert.doesNotMatch(html, /Duración total:|>Fin<\/dt>/);
+    }
+  }
 });
 
 test("Editor: ambos cambios de hora son borrador hasta blur; blur guarda solo el último valor", async (t) => {
@@ -315,7 +373,7 @@ test("Evento: el enlace abre edición externa del original por fecha de inicio e
   const html = renderToStaticMarkup(createElement(ReporteEventoTarjeta, { evento }));
   assert.match(html, /Editar en Eventos/);
   assert.match(html, /01\/12\/2026 23:45/);
-  assert.match(html, /Al corte: 1h 5m/);
+  assert.match(html, /<strong>Duración: 1h 5m<\/strong>/);
   assert.doesNotMatch(html, /<(?:form|input|button)\b/);
   const data = datos();
   data.pisciculturas[0].eventos = [evento];
@@ -552,6 +610,8 @@ function canvasMock(t, { contexto = true, conBlob = true } = {}) {
         strokeRect(...args) { bordes.push({ args, color: this.strokeStyle }); },
         beginPath() { recorrido = undefined; },
         closePath() {},
+        moveTo() {},
+        lineTo() {},
         roundRect(x, y, w, h, radio) { recorrido = { args: [x, y, w, h], radio }; },
         fill() { if (recorrido) fondos.push({ ...recorrido, color: this.fillStyle }); },
         stroke() { if (recorrido) bordes.push({ ...recorrido, color: this.strokeStyle }); },
@@ -567,9 +627,9 @@ function canvasMock(t, { contexto = true, conBlob = true } = {}) {
   return { creaciones, png };
 }
 
-test("Canvas: 2× en ambas dimensiones, dos columnas, ajuste de altura y PNG individual sin otros centros", async (t) => {
+test("Canvas: General 2× con seis centros en dos columnas y seis Individuales 2× sin otros centros", async (t) => {
   const { creaciones, png } = canvasMock(t);
-  const corto = datosFormato();
+  const corto = datosSeis();
   corto.cabecera.responsables = ["Camilo Moraga", "", "Jairo Rain"];
   corto.pisciculturas[0].cabana = "Permanencia QA";
   corto.pisciculturas[0].tarde = "Tarde QA";
@@ -577,10 +637,10 @@ test("Canvas: 2× en ambas dimensiones, dos columnas, ajuste de altura y PNG ind
   corto.pisciculturas[0].novedades = "- **Negrita**\nLínea corta";
   const largo = structuredClone(corto);
   largo.pisciculturas[0].novedades = `- **Negrita**\n${"Á".repeat(3600)}\nÚltima línea`;
-  largo.pisciculturas[0].eventos.push({ ...evento, id: b, motivo: { nombre: "Último evento" } });
+  largo.pisciculturas[0].eventos.at(-1).observacion = `${"É".repeat(1500)}\nÚltimo comentario`;
   assert.equal(await generarReportePng(corto), png);
   assert.equal(await generarReportePng(largo), png);
-  assert.equal(await generarReportePng(largo, a), png);
+  for (const { pisciculturaId } of largo.pisciculturas) assert.equal(await generarReportePng(largo, pisciculturaId), png);
   assert.equal(await generarReportePng({ ...corto, pisciculturas: [] }), png);
   for (const { canvas, rects, textos, escalas, mimes } of creaciones) {
     const [x, y, w, h] = rects[0];
@@ -592,69 +652,79 @@ test("Canvas: 2× en ambas dimensiones, dos columnas, ajuste de altura y PNG ind
     assert.ok(textos.every(({ texto, x, y, font }) => x >= 0 && y >= 0 &&
       x + [...texto].length * 8 <= w && y + Number(font.match(/ (\d+)px/)[1]) <= h));
   }
-  const [base, extendido, individual, vacio] = creaciones;
+  const [base, extendido, ...resto] = creaciones;
+  const vacio = resto.pop();
+  const [individual] = resto;
   assert.ok(extendido.canvas.height > base.canvas.height);
   const buscar = (m, texto) => m.textos.find((x) => x.texto === texto);
-  for (const captura of [extendido, individual]) {
+  for (const captura of [extendido, ...resto]) {
     const literal = captura.textos.map(({ texto }) => texto).join(" ");
-    for (const etiqueta of [tituloExportado, "Fecha de Emisión: ", "03/12/2026", rangoConfirmado, "Responsables"]) {
-      assert.ok(buscar(captura, etiqueta), etiqueta);
+    for (const etiqueta of [tituloExportado, "Emisión: 03/12/2026", rangoConfirmado, "Responsables"]) {
+      assert.ok(literal.toLowerCase().includes(etiqueta.toLowerCase()), etiqueta);
     }
-    assert.doesNotMatch(literal, /\(Santiago\)|Rango 24h|SANTA_JUANA|LOS_CIPRESES/);
+    assert.doesNotMatch(literal, /\(Santiago\)|Rango 24h|SANTA_JUANA|RAHUE|TRAFUN|LIQUINE|LOS_CIPRESES/);
     assert.match(buscar(captura, rangoConfirmado).font, /^700 /);
     const turnos = ["PERMANENCIA", "TARDE", "NOCHE"].map((label) => buscar(captura, label));
     assert.ok(turnos.every(Boolean));
     assert.ok(turnos.every(({ y }) => y === turnos[0].y));
     assert.ok(turnos[0].x < turnos[1].x && turnos[1].x < turnos[2].x);
-    for (const label of ["Resp. 1 · Tarde", "Resp. 2 · Noche", "Resp. 3 · Encargado de monitoreo",
-      "Fallas y Alarmas (2)", "Al corte: 1h 5m", "Bajo caudal", "Área: Captación", "VALOR: 5.2 mg/L",
-      "Comentario", "Observación única"]) {
+    assert.match(literal.replace(/\s+/gu, " "), /RESP\. 1 · TARDE.*RESP\. 2 · NOCHE.*RESP\. 3 · ENCARGADO DE MONITOREO/iu);
+    assert.ok(buscar(captura, "Sin asignar"), "Marca el hueco en responsables");
+    assert.doesNotMatch(literal, /Editar en Eventos|Descargar PNG|Copiar PNG/);
+  }
+  for (const captura of [extendido, individual]) {
+    for (const label of ["Fallas y Alarmas (3)", "Duración: 1h 5m", "Bajo caudal", "Área: Captación",
+      "VALOR MEDIDO", "5.2 mg/L", "Observación única", "Último comentario", "01/12/2026 23:45"]) {
       assert.ok(buscar(captura, label), label);
     }
-    assert.equal(buscar(captura, "Alarma").color, "#92400e");
-    assert.ok(captura.fondos.some(({ color }) => color === "#fffbeb"));
-    assert.ok(captura.fondos.some(({ args: [, , w], color }) => w === 4 && color === "#b45309"));
-    assert.ok(buscar(captura, "Sin asignar"), "Marca el hueco en responsables");
+    for (const [estado, color] of [["En curso", "#FFF7ED"], ["Finalizado", "#ECFDF5"]]) {
+      const rotulo = captura.textos.find(({ texto }) => texto.endsWith(estado));
+      assert.ok(rotulo, estado);
+      assert.ok(captura.fondos.some((fondo) => fondo.color === color && contieneTexto(fondo.args, rotulo)),
+        `Fondo de tarjeta de evento ${estado}: ${color}`);
+    }
+    assert.equal(captura.textos.filter(({ texto }) => /^É+$/u.test(texto)).map(({ texto }) => texto).join("").length, 1500);
   }
   assert.ok(extendido.textos.some(({ texto, font }) => texto === "Sin asignar" && font.startsWith("italic ")),
     "Los turnos sin datos de otros centros se dibujan en cursiva");
   assert.ok(buscar(extendido, "Camilo Moraga").x < buscar(extendido, "Jairo Rain").x);
-  for (const etiqueta of ["MOTIVO PRINCIPAL", "SUB-MOTIVO", "INICIO", "PERSONAL ATIENDE", "EQUIPO / CATEGORÍA",
-    "PARÁMETRO", "CONDICIÓN", "ESTANQUES", "N° OCURRENCIAS"]) {
+  for (const etiqueta of ["MOTIVO / SUB-MOTIVO", "EQUIPO / CATEGORÍA", "CONDICIÓN", "N° OCURRENCIAS"]) {
     assert.ok(buscar(individual, etiqueta), `Falta el campo PNG ${etiqueta}`);
     assert.ok(!buscar(extendido, etiqueta), `Campo de detalle en PNG general: ${etiqueta}`);
   }
-  for (const etiqueta of ["Inicio: ", "Personal atiende: ", "Estanques: ", "Parámetro: "]) assert.ok(buscar(extendido, etiqueta));
-  assert.ok(!buscar(individual, "FIN"), "Un campo vacío no se imprime");
-  const motivo = buscar(individual, "MOTIVO PRINCIPAL");
-  const submotivo = buscar(individual, "SUB-MOTIVO");
-  const comentario = buscar(individual, "Comentario");
-  assert.equal(motivo.y, submotivo.y);
-  assert.ok(submotivo.x > motivo.x && comentario.y < motivo.y);
-  const cajaComentario = individual.fondos.findLast(({ args }) => contieneTexto(args, comentario));
-  assert.ok(cajaComentario.args[2] > submotivo.x - motivo.x, "Comentario ocupa ambas columnas");
-  assert.ok(buscar(individual, "01/12/2026 23:45"));
-  assert.ok(buscar(individual, "En curso"));
-  assert.ok(buscar(individual, "Al corte: 1h 5m"));
-  assert.doesNotMatch(individual.textos.map(({ texto }) => texto).join(" "), /Editar en Eventos|Descargar PNG|Copiar PNG/);
-  const juana = buscar(extendido, "Santa Juana");
-  const alamo = buscar(extendido, "PCC");
-  const sur = buscar(extendido, "Los Cipreses");
-  assert.equal(juana.y, alamo.y);
-  assert.ok(alamo.x > juana.x);
-  assert.equal(sur.x, juana.x);
-  assert.ok(buscar(extendido, "Última línea").y < buscar(extendido, "Último evento").y);
-  assert.ok(buscar(extendido, "Último evento").y < sur.y, "La fila siguiente empieza bajo el centro más alto");
+  for (const etiqueta of ["INICIO", "PERSONAL ATIENDE", "ESTANQUES", "PARÁMETRO"]) assert.ok(buscar(extendido, etiqueta));
+  assert.ok(buscar(individual, "FIN"));
+  assert.ok(buscar(individual, "En curso"), "Fin técnico de eventos activos");
+  assert.ok(buscar(individual, "03/12/2026 08:45"));
+  const titulos = extendido.textos.filter(({ texto }) => nombres.includes(texto));
+  assert.deepEqual(titulos.map(({ texto }) => texto), nombres);
+  for (let i = 0; i < titulos.length; i += 2) {
+    assert.equal(titulos[i].y, titulos[i + 1].y);
+    assert.equal(titulos[i].x, titulos[0].x);
+    assert.equal(titulos[i + 1].x, titulos[1].x);
+    assert.ok(titulos[i + 1].x > titulos[i].x);
+    if (i) assert.ok(titulos[i].y > titulos[i - 2].y);
+  }
+  assert.ok(buscar(extendido, "Última línea").y < buscar(extendido, "Último comentario").y);
+  assert.ok(buscar(extendido, "Último comentario").y < titulos[2].y, "La fila siguiente empieza bajo el centro más alto");
+  for (const [i, captura] of resto.entries()) {
+    assert.deepEqual(captura.textos.filter(({ texto }) => nombres.includes(texto)).map(({ texto }) => texto), [nombres[i]]);
+    assert.ok(captura.canvas.width < extendido.canvas.width);
+  }
+  const valores = ["Centros", "Incidencias activas", "Centros sin fallas", "Novedades"].map((label) => {
+    const titulo = buscar(extendido, label);
+    assert.ok(titulo, label);
+    return extendido.textos.find(({ texto, x, y }) => /^\d+$/.test(texto) && x === titulo.x && y > titulo.y).texto;
+  });
+  assert.deepEqual(valores, ["6", "3", "3", "2"]);
   assert.match(buscar(extendido, "Negrita").font, /^700 /);
   assert.ok(buscar(extendido, "•"));
   assert.equal(extendido.textos.filter(({ texto }) => /^Á+$/u.test(texto)).map(({ texto }) => texto).join("").length, 3600);
-  assert.ok(buscar(individual, "Santa Juana"));
-  assert.equal(extendido.textos.filter(({ texto }) => texto === "PCC").length, 1);
   assert.ok(buscar(extendido, "Centro histórico (inactivo)"));
-  assert.ok(!buscar(individual, "PCC") && !buscar(individual, "Los Cipreses"));
   assert.ok(buscar(vacio, "No hay pisciculturas para este período."));
   assert.equal(nombreReportePng(fecha), `reporte-control-total-${fecha}.png`);
-  assert.equal(nombreReportePng(fecha, largo.pisciculturas[1]), `reporte-pcc-${fecha}.png`);
+  assert.deepEqual(largo.pisciculturas.map((item) => nombreReportePng(fecha, item)),
+    ["santa-juana", "rahue", "pcc", "trafun", "liquine", "los-cipreses"].map((slug) => `reporte-${slug}-${fecha}.png`));
   assert.equal(nombreReportePng(fecha, { nombre: "Liquiñe" }), `reporte-liquine-${fecha}.png`);
 });
 
@@ -663,35 +733,125 @@ function contieneTexto([rx, ry, rw, rh], { x, y, texto, font }) {
   return rx < x && x + [...texto].length * 8 < rx + rw && ry < y && y + alto < ry + rh;
 }
 
-test("PNG general e individual: píldora de rango con fondo y borde alrededor del texto", async (t) => {
+test("Editor: clics de filtro cambian solo la pantalla; PNG y PDF consumen todos los centros confirmados", async (t) => {
+  const { creaciones, png } = canvasMock(t);
+  const data = datosSeis();
+  const confirmados = structuredClone(data);
+  confirmados.pisciculturas[5].novedades = "Confirmado para exportar";
+  const lect = lectura("editor", data);
+  const inesperado = () => assert.fail("Filtrar o exportar una lectura lista no debe editar, navegar ni recargar");
+  const cola = crearColaReporte(fecha, lect, inesperado, inesperado);
+  const slots = [];
+  let cursor = 0;
+  const slot = (inicial) => {
+    const i = cursor++;
+    if (!(i in slots)) slots[i] = inicial;
+    return [slots[i], (valor) => { slots[i] = valor; }];
+  };
+  const entregados = [], impresiones = [];
+  let confirmaciones = 0;
+  const { ReporteEditor } = moduleLoader({
+    react: { ...React, useState: slot, useRef: (current) => slot({ current })[0] },
+    "react-dom": { flushSync: (fn) => fn() },
+    "next/link": enlace,
+    "./use-reporte": { useReporte: () => ({
+      cola, estado: cola.snapshot(), ocupado: false, ir: inesperado,
+      usarConfirmado: async (fn) => { confirmaciones++; return fn(confirmados); },
+    }) },
+    "@/lib/reportes/export-png": { generarReportePng, nombreReportePng, entregarReportePng: async (archivo, copiar) => {
+      entregados.push({ ...await archivo, copiar });
+      return copiar ? "copiado" : "descargado";
+    } },
+  })("src/components/reportes/reporte-editor.tsx");
+  const arbol = () => { cursor = 0; return ReporteEditor({ fecha, lectura: lect }); };
+  globalMock(t, "window", { print: () => {
+    const impresion = encontrar(arbol(), ({ type, props }) =>
+      typeof type === "function" && props.data === confirmados && !props.editor);
+    assert.ok(impresion, "La impresión usa la lectura devuelta por usarConfirmado");
+    impresiones.push(renderToStaticMarkup(impresion));
+  } });
+  const boton = (vista, etiqueta) => encontrar(vista, ({ type, props }) => {
+    if (type !== "button") return false;
+    const texto = [props.children].flat().filter((parte) => typeof parte === "string").join("");
+    return texto === etiqueta || texto === `${etiqueta} ()`;
+  });
+  const nombresEn = (html) => [...html.matchAll(/<h3\b[^>]*>([^<]+)<\/h3>/g)].map(([, nombre]) => nombre);
+  const tonosEn = (html) => [...html.matchAll(/<article\b[^>]*data-tono="([^"]+)"/g)].map(([, tono]) => tono);
+  const tonos = ["abierto", "cerrado", "abierto", "sinFallas", "sinFallas", "sinFallas"];
+  const kpisEn = (html) => [...html.matchAll(/data-kpi="([^"]+)"[^>]*>[\s\S]*?<dd\b[^>]*>(\d+)<\/dd>/g)]
+    .map(([, key, valor]) => [key, Number(valor)]);
+  for (const [etiqueta, visibles] of [["Todos", nombres], ["Con incidencias", nombres.slice(0, 3)],
+    ["Sin fallas", nombres.slice(3)], ["Todos", nombres]]) {
+    boton(arbol(), etiqueta).props.onClick();
+    const vista = arbol();
+    for (const [otro, conteo] of [["Todos", 6], ["Con incidencias", 3], ["Sin fallas", 3]]) {
+      const control = boton(vista, otro);
+      assert.equal(control.props["aria-pressed"], otro === etiqueta);
+      assert.equal(encontrar(control, ({ type }) => type === "span").props.children, conteo);
+    }
+    const html = renderToStaticMarkup(vista).split('<div class="reporte-solo-impresion">')[0];
+    assert.deepEqual(nombresEn(html), visibles);
+    assert.deepEqual(tonosEn(html), visibles.map((nombre) => tonos[nombres.indexOf(nombre)]));
+    assert.deepEqual(kpisEn(html), [["centros", 6], ["activos", 3], ["sinFallas", 3], ["novedades", 2]]);
+    assert.doesNotMatch(html, /SANTA_JUANA|RAHUE|TRAFUN|LIQUINE|LOS_CIPRESES/);
+    assert.equal(confirmaciones, entregados.length + impresiones.length, "Filtrar no pide una nueva confirmación");
+    const general = encontrar(vista, ({ props }) => typeof props.exportar === "function" && !props.centro);
+    boton(general.type(general.props), "Descargar PNG general").props.onClick();
+    await paso();
+    boton(arbol(), "Exportar PDF").props.onClick();
+    await paso();
+    assert.deepEqual(nombresEn(impresiones.at(-1)), nombres);
+    assert.deepEqual(tonosEn(impresiones.at(-1)), tonos);
+    assert.match(impresiones.at(-1), /Confirmado para exportar/);
+    assert.deepEqual(impresiones.at(-1), impresiones[0]);
+    assert.deepEqual(creaciones.at(-1).textos, creaciones[0].textos);
+    assert.deepEqual(creaciones.at(-1).textos.filter(({ texto }) => nombres.includes(texto)).map(({ texto }) => texto), nombres);
+    assert.ok(creaciones.at(-1).textos.some(({ texto }) => texto === "Confirmado para exportar"));
+  }
+  for (const filtro of ["all", "alert"]) {
+    boton(arbol(), filtro === "all" ? "Todos" : "Con incidencias").props.onClick();
+    const ficha = encontrar(arbol(), ({ props }) => props.centro?.nombre === nombres[0] && !!props.acciones);
+    const { type: Acciones, props } = ficha.props.acciones;
+    boton(Acciones(props), "Copiar PNG").props.onClick();
+    await paso();
+    assert.deepEqual(creaciones.at(-1).textos.filter(({ texto }) => nombres.includes(texto)).map(({ texto }) => texto), [nombres[0]]);
+  }
+  assert.deepEqual(creaciones.at(-1).textos, creaciones.at(-2).textos);
+  assert.deepEqual(entregados, [
+    ...Array(4).fill({ blob: png, nombre: `reporte-control-total-${fecha}.png`, copiar: false }),
+    ...Array(2).fill({ blob: png, nombre: `reporte-santa-juana-${fecha}.png`, copiar: true }),
+  ]);
+});
+
+test("Editor: distingue período vacío de filtro sin coincidencias", () => {
+  for (const [centros, texto] of [[[], "No hay pisciculturas para este período."],
+    [[centro(a, "Santa Juana")], "No hay centros que coincidan con este filtro."]]) {
+    const data = { ...datos(), pisciculturas: centros };
+    const lect = lectura("vacío", data);
+    const cola = crearColaReporte(fecha, lect, () => assert.fail("guardado inesperado"), () => null);
+    const { ReporteEditor } = moduleLoader({
+      react: { ...React, useState: (inicial) => [inicial === "all" ? "alert" : inicial, () => {}] },
+      "next/link": enlace,
+      "./use-reporte": { useReporte: () => ({ cola, estado: cola.snapshot(), ocupado: false }) },
+    })("src/components/reportes/reporte-editor.tsx");
+    const html = renderToStaticMarkup(createElement(ReporteEditor, { fecha, lectura: lect }))
+      .split('<div class="reporte-solo-impresion">')[0];
+    assert.ok(html.includes(`role="status">${texto}</p>`));
+    assert.doesNotMatch(html, /<article\b/);
+  }
+});
+
+test("PNG general e individual: píldora de rango con fondo propio alrededor del texto", async (t) => {
   const { creaciones } = canvasMock(t);
   const data = datosFormato();
   await generarReportePng(data);
   await generarReportePng(data, a);
-  for (const { textos, fondos, bordes } of creaciones) {
+  for (const { textos, fondos } of creaciones) {
     const rango = textos.find(({ texto }) => texto === rangoConfirmado);
     assert.ok(rango);
     const fondo = fondos.find(({ args, color, radio }) => radio && color && contieneTexto(args, rango));
     assert.ok(fondo, "El rango necesita un fondo propio con esquinas redondeadas");
-    assert.ok(bordes.some(({ args, color, radio }) => radio && color && color !== fondo.color &&
-      contieneTexto(args, rango)), "La píldora necesita un contorno visible");
   }
-});
-
-test("PNG individual: con texto corto, VALOR va a la derecha del bloque título/área", async (t) => {
-  const { creaciones } = canvasMock(t);
-  await generarReportePng(datosFormato(), a);
-  const { textos } = creaciones[0];
-  const buscar = (s) => textos.find(({ texto }) => texto === s);
-  const titulo = buscar("Bajo caudal");
-  const area = buscar("Área: Captación");
-  const valor = buscar("VALOR: 5.2 mg/L");
-  assert.ok(titulo && area && valor);
-  assert.ok(valor.x > Math.max(titulo.x + titulo.texto.length * 8, area.x + area.texto.length * 8));
-  const altoArea = Number(area.font.match(/ (\d+)px/)[1]);
-  const altoValor = Number(valor.font.match(/ (\d+)px/)[1]);
-  assert.ok(valor.y < area.y + altoArea && valor.y + altoValor > titulo.y,
-    "La píldora comparte la franja vertical del título/área; no es una fila debajo");
 });
 
 test("Canvas: falla explícitamente al superar el límite sin codificar", async (t) => {

@@ -1,35 +1,25 @@
 import { lineasNovedades, type FragmentoNovedad } from "./novedades-ui";
 import {
-  cabeceraExportacion, camposEvento, etiquetaFallas, ETIQUETA_FECHA_REPORTE, ETIQUETA_RANGO_REPORTE,
-  EVENTOS_VACIO, parametroEvento, presentacionEvento, resumenEvento, SIN_ASIGNAR, sinDato,
-  TURNOS_REPORTE, type ReporteCentro, type ReporteEvento,
+  cabeceraExportacion, camposTecnicosReporte, detalleVisualReporte, estadoCentroReporte, etiquetaFallas,
+  ETIQUETA_RANGO_REPORTE, EVENTOS_VACIO, indicadoresReporte, paletaReporte as p, resumenEvento, SIN_ASIGNAR,
+  sinDato, SUBTITULO_GENERAL, SUBTITULO_INDIVIDUAL, tonosBadgeCentroReporte, tonosKpiReporte, tonosReporte, TURNOS_REPORTE,
+  type ReporteCentro, type ReporteEvento,
 } from "./presentation";
 import type { ReporteDiarioConsolidado } from "./queries";
 
 const mime = "image/png";
 const escala = 2;
+const maxDimension = 32767;
 const margen = 24;
 const separacion = 16;
-const tinta = "#1e2b38";
-const fondo = "#f4f6f8";
-const superficie = "#ffffff";
-const acento = "#146f75";
-const tenue = "#526576";
-const borde = "#dfe5eb";
-const acentoSuave = "#eaf4f3";
-const bordeTeal = "#cce6e2";
-const fondoSuave = "#f8fafc";
 const fuente = "Arial, Helvetica, sans-serif";
+const mono = "Consolas, 'Courier New', monospace";
 const caracteres = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("es", { granularity: "grapheme" }) : null;
 
 export function nombreReportePng(fecha: string, centro?: Pick<ReporteCentro, "nombre">) {
   const slug = centro && centro.nombre.normalize("NFD").replace(/\p{M}/gu, "")
     .toLowerCase().replace(/[^a-z0-9]+/gu, "-").replace(/^-|-$/gu, "");
   return `reporte-${centro ? slug || "piscicultura" : "control-total"}-${fecha}.png`;
-}
-
-function font(tamano: number, negrita?: boolean, cursiva?: boolean) {
-  return `${cursiva ? "italic " : ""}${negrita ? 700 : 400} ${tamano}px ${fuente}`;
 }
 
 export function envolverReporte(
@@ -71,236 +61,336 @@ export function envolverReporte(
   return lineas;
 }
 
-export async function generarReportePng(data: ReporteDiarioConsolidado, centroId?: string): Promise<Blob> {
-  const canvas = document.createElement("canvas");
-  const contexto = canvas.getContext("2d");
-  if (!contexto) throw new Error("Canvas 2D no disponible.");
-  const ctx = contexto;
-  const centros = centroId === undefined ? data.pisciculturas : data.pisciculturas.filter((centro) => centro.pisciculturaId === centroId);
-  if (centroId !== undefined && centros.length !== 1) throw new Error("El centro no figura en el período confirmado.");
+type Letra = { size?: number; color?: string; bold?: boolean; mono?: boolean; italic?: boolean };
+type Marco = { fondo: string; borde?: string; radio?: number; pad?: number };
+type Bloque = (x: number, y: number, w: number) => number;
 
-  // Layout medido antes de reservar el canvas. Nunca recorta ni rellena con elipsis.
-  const individual = centroId !== undefined;
-  const columnas = individual ? 1 : 2;
-  const ancho = individual ? 880 : 1224;
-  const anchoContenido = ancho - 2 * margen;
-  const anchoCentro = (anchoContenido - separacion * (columnas - 1)) / columnas;
+function comprobarAltura(alto: number) {
+  if (alto * escala > maxDimension) {
+    throw new Error("El reporte supera el tamaño de una imagen. Usa PNG por piscicultura o PDF.");
+  }
+}
+
+// Primero se mide y se encolan las capas en orden; el bitmap se reserva una sola vez.
+function dibujoReporte(ctx: CanvasRenderingContext2D) {
   const operaciones: (() => void)[] = [];
-  const caja = (x: number, y: number, w: number, h: number, fill: string, stroke?: string) => {
-    ctx.fillStyle = fill;
-    ctx.fillRect(x, y, w, h);
-    if (stroke) {
-      ctx.strokeStyle = stroke;
-      ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
-    }
-  };
-  function texto(
-    x: number, y: number, w: number, partes: string | readonly FragmentoNovedad[],
-    tamano = 15, color = tinta, cursiva = false, alinearDerecha = false,
-  ) {
-    const medir = (valor: string, bold?: boolean) => {
-      ctx.font = font(tamano, bold, cursiva);
-      return ctx.measureText(valor).width;
-    };
-    const lineas = envolverReporte(medir, typeof partes === "string" ? [{ texto: partes }] : partes, w);
-    const interlineado = tamano + 6;
+  function medir(valor: string, letra: Letra, bold = letra.bold) {
+    ctx.font = `${letra.italic ? "italic " : ""}${bold ? 700 : 400} ${letra.size ?? 15}px ${letra.mono ? mono : fuente}`;
+    return ctx.measureText(valor).width;
+  }
+  function texto(x: number, y: number, w: number, entrada: string | readonly FragmentoNovedad[], letra: Letra = {}) {
+    const partes = typeof entrada === "string" ? [{ texto: entrada, negrita: letra.bold }] : entrada;
+    const lineas = envolverReporte((valor, bold) => medir(valor, letra, bold), partes, w);
+    const interlineado = (letra.size ?? 15) + 6;
+    const fin = y + lineas.length * interlineado;
+    comprobarAltura(fin);
     operaciones.push(() => {
-      ctx.fillStyle = color;
+      ctx.fillStyle = letra.color ?? p.on;
       ctx.textBaseline = "top";
       lineas.forEach((linea, i) => {
-        let izquierda = alinearDerecha
-          ? x + w - linea.reduce((total, parte) => total + medir(parte.texto, parte.negrita), 0)
-          : x;
+        let izquierda = x;
         for (const { texto, negrita } of linea) {
-          ctx.font = font(tamano, negrita, cursiva);
+          const avance = medir(texto, letra, negrita);
           ctx.fillText(texto, izquierda, y + i * interlineado);
-          izquierda += ctx.measureText(texto).width;
+          izquierda += avance;
         }
       });
     });
-    return y + lineas.length * interlineado;
+    return fin;
   }
-  function campo(x: number, y: number, w: number, label: string, valor: string) {
-    return texto(x, y, w, [{ texto: `${label}: `, negrita: true }, { texto: valor }]);
-  }
-  function anchoNegrita(valor: string, tamano: number) {
-    ctx.font = font(tamano, true);
-    return Math.ceil(ctx.measureText(valor).width);
-  }
-  function textoEnmarcado(x: number, top: number, w: number, valor: string, tamano: number, pad: number, radio: number) {
-    operaciones.push(() => {
-      const h = fin - top;
-      if (typeof ctx.roundRect !== "function") {
-        caja(x, top, w, h, acentoSuave, bordeTeal);
-        return;
-      }
+  function caja(x: number, y: number, w: number, h: number, { fondo, borde, radio = 0 }: Marco) {
+    ctx.fillStyle = fondo;
+    if (radio && typeof ctx.roundRect === "function") {
       ctx.beginPath();
-      ctx.roundRect(x + .5, top + .5, w - 1, h - 1, radio);
-      ctx.fillStyle = acentoSuave;
+      ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, radio);
       ctx.fill();
-      ctx.strokeStyle = bordeTeal;
-      ctx.stroke();
-    });
-    const fin = texto(x + pad, top + 5, w - 2 * pad, [{ texto: valor, negrita: true }], tamano, "#115e63") + 4;
-    return fin;
-  }
-  function textoSuave(x: number, top: number, w: number, label: string, valor: string) {
-    let fin = top;
-    operaciones.push(() => caja(x, top, w, fin - top, fondoSuave, borde));
-    const encabezado = texto(x + 8, top + 6, w - 16, [{ texto: label, negrita: true }], 12, tenue);
-    fin = texto(x + 8, encabezado, w - 16, valor, 14) + 6;
-    return fin;
-  }
-  function turnoCelda(x: number, top: number, w: number, label: string, valor: string, altura: () => number) {
-    operaciones.push(() => caja(x, top, w, altura(), acentoSuave, bordeTeal));
-    const etiqueta = texto(x + 8, top + 8, w - 16, [{ texto: label, negrita: true }], 12, acento);
-    const fin = texto(x + 8, etiqueta + 2, w - 16, valor || SIN_ASIGNAR, 15, valor ? tinta : tenue, !valor);
-    return fin + 8;
-  }
-  function turnos(centro: ReporteCentro, x: number, top: number, w: number) {
-    const gap = 8;
-    const columna = (w - 2 * gap) / 3;
-    let fin = top;
-    for (const [i, [key, label]] of TURNOS_REPORTE.entries()) {
-      fin = Math.max(fin, turnoCelda(x + i * (columna + gap), top, columna,
-        label.toUpperCase(), centro[key] ?? "", () => fin - top));
-    }
-    return fin;
-  }
-  function badge(x: number, y: number, max: number, valor: string, fill: string, color: string) {
-    ctx.font = font(12, true);
-    const ancho = Math.min(max, Math.ceil(ctx.measureText(valor).width) + 14);
-    let fin = y;
-    operaciones.push(() => caja(x, y, ancho, fin - y, fill));
-    fin = texto(x + 7, y + 4, ancho - 14, [{ texto: valor, negrita: true }], 12, color) + 2;
-    return { ancho, fin };
-  }
-  function encabezadoEvento(evento: ReturnType<typeof presentacionEvento>, x: number, top: number, w: number) {
-    const { tipo, estado, corte, tono, titulo, area, valor, comentario } = evento;
-    const primero = badge(x, top, w / 3, tipo, tono.suave, tono.tinta);
-    const segundo = badge(x + primero.ancho + 5, top, w / 4, estado, estado === "En curso" ? acentoSuave : "#e2e8f0", tinta);
-    const inicioCorte = x + primero.ancho + segundo.ancho + 12;
-    const finCorte = texto(inicioCorte, top + 4, x + w - inicioCorte,
-      [{ texto: corte, negrita: true }], 13, tinta, false, true);
-    const topIdentidad = Math.max(primero.fin, segundo.fin, finCorte) + 5;
-    const textoValor = valor ? `VALOR: ${valor}` : null;
-    const textoArea = area ? `Área: ${area}` : null;
-    const padValor = 8;
-    const anchoValor = textoValor ? Math.min(w, anchoNegrita(textoValor, 14) + 2 * padValor) : 0;
-    const gap = 12;
-    const anchoNaturalIdentidad = Math.max(anchoNegrita(titulo, 17), textoArea ? anchoNegrita(textoArea, 14) : 0);
-    // Mantener juntos título y área; permitir que envuelvan si queda espacio suficiente.
-    const enLinea = anchoValor > 0 && anchoValor + gap + Math.min(anchoNaturalIdentidad, w * 0.6) <= w;
-    const anchoIdentidad = enLinea ? w - anchoValor - gap : w;
-    const finTitulo = texto(x, topIdentidad, anchoIdentidad, [{ texto: titulo, negrita: true }], 17);
-    const finIdentidad = textoArea
-      ? texto(x, finTitulo, anchoIdentidad, [{ texto: textoArea, negrita: true }], 14, acento)
-      : finTitulo;
-    const finValor = textoValor
-      ? textoEnmarcado(x + w - anchoValor, enLinea ? topIdentidad : finIdentidad + 3, anchoValor, textoValor, 14, padValor, 5)
-      : finIdentidad;
-    const fin = Math.max(finIdentidad, finValor);
-    return comentario ? textoSuave(x, fin + 5, w, "Comentario", comentario) : fin;
-  }
-  function detalleIndividual(evento: ReporteEvento, x: number, top: number, w: number) {
-    const gap = 12;
-    const celda = (w - gap) / 2;
-    const campos = camposEvento(evento).flatMap(([label, valor]) => valor ? [[label, valor] as const] : []);
-    let y = top;
-    for (let i = 0; i < campos.length; i += 2) {
-      const fila = y;
-      y = Math.max(...campos.slice(i, i + 2).map(([label, valor], columna) => {
-        const izquierda = x + columna * (celda + gap);
-        const finEtiqueta = texto(izquierda, fila, celda, label.toLocaleUpperCase("es-CL"), 12, tenue);
-        return texto(izquierda, finEtiqueta, celda, [{ texto: valor, negrita: true }], 14);
-      })) + 6;
-    }
-    return y - 6;
-  }
-  function tarjeta(centro: ReporteCentro, x: number, top: number) {
-    const relleno = 16;
-    let y = top;
-    const izquierda = x + relleno;
-    const interior = anchoCentro - 2 * relleno;
-    operaciones.push(() => caja(x, top, anchoCentro, y - top, superficie, borde));
-    let finBarra = top;
-    operaciones.push(() => caja(x, top, anchoCentro, finBarra - top, acento));
-    finBarra = texto(izquierda, top + 10, interior, [{ texto: centro.nombre, negrita: true }], 22, superficie) + 10;
-    if (!centro.activa) {
-      finBarra = badge(izquierda, finBarra - 6, interior, "Centro histórico (inactivo)", superficie, acento).fin + 8;
-    }
-    y = finBarra + 10;
-    y = turnos(centro, izquierda, y, interior);
-    y = texto(izquierda, y + 8, interior, [{ texto: "Novedades", negrita: true }]);
-    for (const { vineta, partes } of lineasNovedades(centro.novedades || sinDato)) {
-      if (vineta) texto(izquierda, y, 16, "•");
-      y = texto(izquierda + (vineta ? 16 : 0), y, interior - (vineta ? 16 : 0), partes);
-    }
-    y = texto(izquierda, y + 12, interior, [{ texto: etiquetaFallas(centro.eventos.length), negrita: true }]);
-    if (!centro.eventos.length) {
-      const inicio = y;
-      operaciones.push(() => caja(izquierda, inicio, interior, finVacio - inicio, fondoSuave, borde));
-      const finVacio = texto(izquierda + 8, inicio + 6, interior - 16, EVENTOS_VACIO, 14, tenue) + 6;
-      y = finVacio;
-    }
-    for (const evento of centro.eventos) {
-      const inicio = y + 6;
-      let fin = inicio + 10;
-      const visual = presentacionEvento(evento);
-      operaciones.push(() => {
-        caja(izquierda, inicio, interior, fin - inicio, superficie, borde);
-        caja(izquierda, inicio, 4, fin - inicio, visual.tono.borde);
-      });
-      const lado = izquierda + 13;
-      const anchoEvento = interior - 23;
-      fin = encabezadoEvento(visual, lado, fin, anchoEvento);
-      if (individual) fin = detalleIndividual(evento, lado, fin + 8, anchoEvento);
-      else {
-        fin += 5;
-        const datos = [...resumenEvento(evento), ["Parámetro", evento.parametro ? parametroEvento(evento) : null]] as const;
-        for (const [label, valor] of datos) {
-          if (valor) fin = texto(lado, fin, anchoEvento, [{ texto: `${label}: `, negrita: true }, { texto: valor }], 13);
-        }
+      if (borde) {
+        ctx.strokeStyle = borde;
+        ctx.stroke();
       }
-      fin += 10;
-      y = fin;
+    } else {
+      ctx.fillRect(x, y, w, h);
+      if (borde) {
+        ctx.strokeStyle = borde;
+        ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+      }
     }
-    y += relleno;
-    return y;
+  }
+  function panel(x: number, y: number, w: number, marco: Marco, contenido: Bloque, piso?: () => number) {
+    const pad = marco.pad ?? 12;
+    operaciones.push(() => caja(x, y, w, Math.max(fin, piso?.() ?? fin) - y, marco));
+    const fin = contenido(x + pad, y + pad, w - 2 * pad) + pad;
+    return fin;
+  }
+  function anchoPill(valor: string, letra: Letra) {
+    return anchoTexto(valor, { size: 13, ...letra, bold: true }) + 20;
+  }
+  function anchoTexto(valor: string, letra: Letra) {
+    return Math.ceil(medir(valor, letra));
+  }
+  function cabeEnUnaLinea(partes: readonly FragmentoNovedad[], ancho: number) {
+    return partes.reduce((ancho, parte) => ancho + medir(parte.texto, {}, parte.negrita), 0) <= ancho;
+  }
+  function pill(x: number, y: number, w: number, valor: string, fondo: string, color: string, letra: Letra = {}, borde?: string) {
+    return panel(x, y, Math.min(w, anchoPill(valor, letra)), { fondo, borde, radio: 16, pad: 10 },
+      (x, y, w) => texto(x, y, w, valor, { size: 13, color, ...letra, bold: true }));
+  }
+  function insignia(x: number, y: number) {
+    operaciones.push(() => {
+      caja(x, y, 32, 32, { fondo: p.primary, radio: 6 });
+      ctx.beginPath();
+      ctx.moveTo(x + 6, y + 16);
+      ctx.lineTo(x + 11, y + 16);
+      ctx.lineTo(x + 14, y + 9);
+      ctx.lineTo(x + 18, y + 23);
+      ctx.lineTo(x + 21, y + 16);
+      ctx.lineTo(x + 26, y + 16);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = p.white;
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    });
+  }
+  return { operaciones, texto, caja, panel, pill, anchoPill, anchoTexto, cabeEnUnaLinea, insignia };
+}
+
+export async function generarReportePng(data: ReporteDiarioConsolidado, centroId?: string): Promise<Blob> {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D no disponible.");
+  const individual = centroId !== undefined;
+  const centros = individual ? data.pisciculturas.filter((centro) => centro.pisciculturaId === centroId) : data.pisciculturas;
+  if (individual && centros.length !== 1) throw new Error("El centro no figura en el período confirmado.");
+
+  const ancho = individual ? 880 : 1224;
+  const anchoContenido = ancho - 2 * margen;
+  const { operaciones, texto, caja, panel, pill, anchoPill, anchoTexto, cabeEnUnaLinea, insignia } = dibujoReporte(ctx);
+  const blanco: Marco = { fondo: p.white, borde: p.outline, radio: 12 };
+  const bajo: Marco = { ...blanco, fondo: p.low, radio: 8, pad: 10 };
+  const etiqueta: Letra = { size: 12, color: p.variant, bold: true };
+  const destacado: Letra = { bold: true, color: p.primary };
+
+  function fila(x: number, top: number, w: number, pesos: readonly number[], celdas: readonly ((x: number, y: number, w: number, fin: () => number) => number)[]) {
+    const gap = 8;
+    const libre = w - gap * (pesos.length - 1);
+    const total = pesos.reduce((suma, peso) => suma + peso, 0);
+    let izquierda = x, fin = top;
+    for (const [i, peso] of pesos.entries()) {
+      const ancho = libre * peso / total;
+      fin = Math.max(fin, celdas[i]?.(izquierda, top, ancho, () => fin) ?? top);
+      izquierda += ancho + gap;
+    }
+    return fin;
+  }
+  function campo(
+    x: number, y: number, w: number, nombre: string, valor: string,
+    color: string = p.variant, cursiva = false, colorValor: string = p.on,
+  ) {
+    const fin = texto(x, y, w, nombre.toLocaleUpperCase("es-CL"), { ...etiqueta, color });
+    return texto(x, fin, w, valor, {
+      italic: cursiva, bold: !cursiva, color: colorValor,
+      mono: nombre === "Inicio" || nombre === "Fin" || nombre === "N° Ocurrencias",
+    });
+  }
+  type EstiloRotulo = "critico" | "abierto" | "cerrado" | "blanco" | "normal";
+  function rotulos(x: number, top: number, w: number, items: readonly [string, EstiloRotulo][]) {
+    let izquierda = x, y = top, fin = top;
+    for (const [valor, modo] of items) {
+      const ancho = Math.min(w, anchoPill(valor, {}));
+      if (izquierda + ancho > x + w && izquierda !== x) {
+        y = fin + 6;
+        izquierda = x;
+      }
+      const tono = modo === "critico" ? { fondo: p.criticalBadge, color: p.onCritical }
+        : modo === "abierto" || modo === "cerrado" ? { fondo: tonosReporte[modo].pill, color: tonosReporte[modo].texto }
+          : modo === "blanco" ? { fondo: p.white, color: p.primary, borde: p.outline }
+            : { fondo: p.soft, color: p.onSoft };
+      fin = Math.max(fin, pill(izquierda, y, ancho, valor, tono.fondo, tono.color, {}, tono.borde));
+      izquierda += ancho + 6;
+    }
+    return fin;
+  }
+  function identidadEvento(x: number, y: number, w: number, visual: ReturnType<typeof detalleVisualReporte>, critico: boolean) {
+    const items: [string, EstiloRotulo][] = individual
+      ? [[`${visual.tipo} · ${visual.estado}`, visual.estadoVisual]]
+      : [[visual.tipo, critico ? "critico" : "normal"], [visual.estado, visual.estadoVisual]];
+    if (individual && visual.condicion) items.push([`Condición: ${visual.condicion}`, "normal"]);
+    if (visual.area) items.push([`Área: ${visual.area}`, "blanco"]);
+    const letraCorte = { mono: true };
+    const anchoCorte = anchoPill(visual.corte, letraCorte);
+    const anchoRotulos = w - anchoCorte - 8;
+    const alLado = anchoRotulos >= w / 2;
+    const finRotulos = rotulos(x, y, alLado ? anchoRotulos : w, items);
+    const finCorte = pill(x + (alLado ? w - anchoCorte : 0), alLado ? y : finRotulos + 4,
+      Math.min(w, anchoCorte), visual.corte, p.white, tonosReporte[visual.estadoVisual].texto, letraCorte, p.outline);
+    if (!visual.total) return Math.max(finRotulos, finCorte);
+    return texto(x, Math.max(finRotulos, finCorte) + 3, w, `Duración total: ${visual.total}`,
+      { size: 13, mono: true, color: tonosReporte[visual.estadoVisual].texto });
+  }
+  function cabecera(x: number, y: number, w: number) {
+    const datos = cabeceraExportacion(data.cabecera);
+    const subtitulo = individual ? SUBTITULO_INDIVIDUAL : SUBTITULO_GENERAL;
+    const letraTitulo = { ...destacado, size: 25 };
+    const letraSubtitulo = { color: p.variant };
+    const letraFecha = { mono: true };
+    const anchoIdentidad = 44 + Math.max(anchoTexto(datos.titulo, letraTitulo), anchoTexto(subtitulo, letraSubtitulo));
+    const emision = `Emisión: ${datos.fecha}`;
+    const rango = `${ETIQUETA_RANGO_REPORTE}: ${datos.rango}`;
+    const anchoEmision = anchoPill(emision, letraFecha);
+    const anchoRango = anchoPill(rango, letraFecha);
+    const anchoAmbas = anchoEmision + 8 + anchoRango;
+    const espacioFechas = w - anchoIdentidad - 16;
+    const alLado = espacioFechas >= Math.max(anchoRango, anchoEmision);
+    const anchoFechas = alLado ? espacioFechas : w;
+    const anchoTextoIdentidad = (alLado ? anchoIdentidad : w) - 44;
+    insignia(x, y);
+    const finTitulo = texto(x + 44, y, anchoTextoIdentidad, datos.titulo, letraTitulo);
+    const finIdentidad = Math.max(y + 32, texto(x + 44, finTitulo, anchoTextoIdentidad, subtitulo, letraSubtitulo));
+    const topFechas = alLado ? y : finIdentidad + 8;
+    const juntas = anchoAmbas <= anchoFechas;
+    const anchoCajaEmision = Math.min(anchoEmision, anchoFechas);
+    const anchoCajaRango = Math.min(anchoRango, anchoFechas);
+    const xRango = x + w - anchoCajaRango;
+    const xEmision = juntas ? xRango - 8 - anchoCajaEmision : x + w - anchoCajaEmision;
+    const finEmision = pill(xEmision, topFechas, anchoCajaEmision, emision, p.low, p.on, letraFecha, p.outline);
+    const finRango = pill(xRango, juntas ? topFechas : finEmision + 6, anchoCajaRango, rango, p.soft, p.onSoft, letraFecha);
+    y = Math.max(finIdentidad, finEmision, finRango);
+    // La cabecera confirmada sigue disponible en el PNG por centro.
+    return panel(x, y + 10, w, bajo, (x, y, w) => {
+      y = texto(x, y, w, "RESPONSABLES", destacado) + 3;
+      return fila(x, y, w, [1, 1, 1], datos.responsables.map(([label, valor]) => (x, y, w) => campo(x, y, w, label, valor)));
+    });
+  }
+  function kpis(x: number, y: number, w: number) {
+    return fila(x, y, w, [1, 1, 1, 1], indicadoresReporte(centros).map(({ key, label, valor }) => (x, y, w, fin) => {
+      const tono = key === "activos" || key === "sinFallas" ? tonosKpiReporte[key] : null;
+      return panel(x, y, w, { ...blanco, fondo: tono?.fondo ?? p.white, borde: tono?.borde ?? p.outline }, (x, y, w) => {
+        y = texto(x, y, w, label, { bold: true, color: tono?.texto ?? p.on });
+        return texto(x, y, w, String(valor), { size: 27, bold: true, mono: true, color: tono?.texto ?? p.primary });
+      }, fin);
+    }));
+  }
+  function contenidoNovedades(centro: ReporteCentro) {
+    return lineasNovedades(centro.novedades?.trim() ? centro.novedades : sinDato);
+  }
+  function novedades(centro: ReporteCentro, x: number, y: number, w: number, fin?: () => number) {
+    return panel(x, y, w, bajo, (x, y, w) => {
+      y = texto(x, y, w, "NOVEDADES", etiqueta);
+      for (const { vineta, partes } of contenidoNovedades(centro)) {
+        const sangria = vineta ? 16 : 0;
+        if (vineta) texto(x, y, sangria, "•");
+        y = texto(x + sangria, y, w - sangria, partes);
+      }
+      return y;
+    }, fin);
+  }
+  function fichaEvento(evento: ReporteEvento, x: number, y: number, w: number) {
+    const visual = detalleVisualReporte(evento);
+    const tono = tonosReporte[visual.estadoVisual];
+    const critico = evento.tipo === "Falla";
+    return panel(x, y, w, { ...blanco, borde: tono.borde, fondo: tono.fondo }, (x, y, w) => {
+      y = identidadEvento(x, y, w, visual, critico);
+      const parametro: Bloque = (x, y, w) => {
+        y = texto(x, y, w, individual ? "PARÁMETRO AFECTADO" : "PARÁMETRO", etiqueta);
+        y = texto(x, y, w, visual.parametro, { ...destacado, size: 17 });
+        if (visual.titulo !== visual.parametro && visual.titulo !== visual.tipo) y = texto(x, y, w, visual.titulo, { size: 14 });
+        return y;
+      };
+      const letraValor: Letra = { bold: true, mono: true, size: 21, color: visual.abierto ? p.critical : tono.texto };
+      const valorMedido: Bloque = (x, y, w) => {
+        const { valor } = visual;
+        if (!valor) return y;
+        const contenido: Bloque = (x, y, w) => texto(x, texto(x, y, w, "VALOR MEDIDO", etiqueta), w, valor, letraValor);
+        return visual.abierto ? panel(x, y, w, { fondo: p.criticalSoft, radio: 4, pad: 5 }, contenido) : contenido(x, y, w);
+      };
+      const focal: Bloque = (x, y, w) => {
+        if (!visual.valor) return parametro(x, y, w);
+        const anchoValor = Math.max(anchoTexto("VALOR MEDIDO", etiqueta), anchoTexto(visual.valor, letraValor)) + 10;
+        const anchoParametro = w - anchoValor - 16;
+        if (!individual && anchoParametro >= w * 0.5 && !/[\r\n]/u.test(visual.valor)) {
+          return Math.max(parametro(x, y, anchoParametro), valorMedido(x + w - anchoValor, y, anchoValor));
+        }
+        return valorMedido(x, parametro(x, y, w) + 4, w);
+      };
+      const comentario: Bloque = (x, y, w) => {
+        y = texto(x, y, w, individual ? "COMENTARIO OPERACIONAL" : "COMENTARIO", etiqueta);
+        return texto(x, y, w, visual.comentario ?? "Sin comentario registrado.", { color: p.on });
+      };
+      if (individual) {
+        y = fila(x, y + 8, w, [1, 2], [focal, comentario].map((bloque) =>
+          (x, y, w, fin) => panel(x, y, w, blanco, bloque, fin)));
+      } else {
+        y = panel(x, y + 8, w, blanco, focal);
+        if (visual.comentario) y = panel(x, y + 6, w, blanco, comentario);
+      }
+      const campos = (individual ? camposTecnicosReporte(evento) : resumenEvento(evento))
+        .flatMap(([label, valor]) => valor ? [[label, valor] as const] : []);
+      const n = individual ? 3 : 2;
+      y += 8;
+      const yDivisor = y;
+      operaciones.push(() => caja(x, yDivisor, w, 1, { fondo: tono.borde }));
+      y += 8;
+      for (let i = 0; i < campos.length; i += n) {
+        y = fila(x, y, w, Array<number>(n).fill(1), campos.slice(i, i + n).map(([label, valor]) =>
+          (x, y, w) => campo(x, y, w, label, valor, tono.texto, false, tono.texto))) + 5;
+      }
+      return y - 5;
+    });
+  }
+  function tarjeta(centro: ReporteCentro, x: number, y: number, w: number) {
+    const { estado, etiqueta: estadoTexto } = estadoCentroReporte(centro, individual);
+    const tono = tonosReporte[estado];
+    const badge = tonosBadgeCentroReporte[estado];
+    return panel(x, y, w, { ...blanco, borde: individual || estado === "sinFallas" ? p.outline : tono.borde }, (x, y, w) => {
+      if (individual) y = texto(x, y, w, "CENTRO DE CULTIVO", etiqueta);
+      const letraNombre = { ...destacado, size: individual ? 29 : 22 };
+      const anchoBadge = anchoPill(estadoTexto, {});
+      const alLado = anchoTexto(centro.nombre, letraNombre) + 12 + anchoBadge <= w;
+      const finNombre = texto(x, y, alLado ? w - anchoBadge - 12 : w, centro.nombre, letraNombre);
+      y = Math.max(finNombre, pill(alLado ? x + w - anchoBadge : x, alLado ? y : finNombre + 3,
+        alLado ? anchoBadge : w, estadoTexto, badge.fondo, badge.texto));
+      if (!centro.activa) y = pill(x, y + 4, w, "Centro histórico (inactivo)", p.soft, p.onSoft);
+      const turnos: ((x: number, y: number, w: number, fin: () => number) => number)[] = TURNOS_REPORTE.map(([key, label]) =>
+        (x, y, w, fin) => panel(x, y, w, bajo, (x, y, w) =>
+          campo(x, y, w, label, centro[key] || SIN_ASIGNAR, p.variant, !centro[key], centro[key] ? p.on : p.variant), fin));
+      const lineas = contenidoNovedades(centro);
+      const anchoCuartaTarjeta = (w - 3 * 8) / 4 - 2 * (bajo.pad ?? 12);
+      const novedadCorta = individual && lineas.length === 1 &&
+        anchoTexto("NOVEDADES", etiqueta) <= anchoCuartaTarjeta &&
+        cabeEnUnaLinea(lineas[0].partes, anchoCuartaTarjeta - (lineas[0].vineta ? 16 : 0));
+      y = novedadCorta
+        ? fila(x, y + 9, w, [1, 1, 1, 1], [...turnos, (x, y, w, fin) => novedades(centro, x, y, w, fin)])
+        : novedades(centro, x, fila(x, y + 9, w, [1, 1, 1], turnos) + 8, w);
+      y = texto(x, y + 10, w, etiquetaFallas(centro.eventos.length), destacado);
+      if (!centro.eventos.length) {
+        const verde = tonosReporte.sinFallas;
+        return panel(x, y + 4, w, { ...blanco, fondo: verde.fondo, borde: verde.borde }, (x, y, w) =>
+          texto(x, y, w, EVENTOS_VACIO, { color: verde.texto }));
+      }
+      for (const evento of centro.eventos) y = fichaEvento(evento, x, y + 7, w);
+      return y;
+    });
   }
 
-  const { titulo, fecha, rango, responsables } = cabeceraExportacion(data.cabecera);
-  let y = texto(margen, margen, anchoContenido, [{ texto: titulo, negrita: true }], 25, acento);
-  y = campo(margen, y + 6, anchoContenido, ETIQUETA_FECHA_REPORTE, fecha);
-  const textoRango = `${ETIQUETA_RANGO_REPORTE}: ${rango}`;
-  const padRango = 12;
-  const anchoRango = Math.min(anchoContenido, anchoNegrita(textoRango, 15) + 2 * padRango);
-  y = textoEnmarcado(margen, y + 2, anchoRango, textoRango, 15, padRango, 15);
-  const topResponsables = y + 6;
-  let finResponsables = topResponsables;
-  operaciones.push(() => caja(margen, topResponsables, anchoContenido, finResponsables - topResponsables, acentoSuave, bordeTeal));
-  const topNombres = texto(margen + 10, topResponsables + 8, anchoContenido - 20,
-    [{ texto: "Responsables", negrita: true }], 15, acento);
-  const anchoResp = (anchoContenido - 40) / 3;
-  finResponsables = Math.max(...responsables.map(([label, valor], i) => {
-    const x = margen + 10 + i * (anchoResp + 10);
-    const finEtiqueta = texto(x, topNombres + 2, anchoResp, [{ texto: label, negrita: true }], 12, acento);
-    return texto(x, finEtiqueta, anchoResp, valor, 14);
-  })) + 8;
-  y = finResponsables;
-  y += separacion;
+  let y = panel(margen, margen, anchoContenido, { ...blanco, pad: 16 }, cabecera) + separacion;
+  if (!individual) {
+    y = kpis(margen, y, anchoContenido) + separacion;
+    y = texto(margen, y, anchoContenido, "Estado por centro", { ...destacado, size: 20 }) + 8;
+  }
   if (!centros.length) y = texto(margen, y, anchoContenido, "No hay pisciculturas para este período.");
+  const columnas = individual ? 1 : 2;
+  const anchoCentro = (anchoContenido - separacion * (columnas - 1)) / columnas;
   for (let i = 0; i < centros.length; i += columnas) {
     const top = y;
     y = Math.max(...centros.slice(i, i + columnas).map((centro, columna) =>
-      tarjeta(centro, margen + columna * (anchoCentro + separacion), top))) + separacion;
+      tarjeta(centro, margen + columna * (anchoCentro + separacion), top, anchoCentro))) + separacion;
   }
-  const alto = y + margen;
-  if (alto * escala > 32767) throw new Error("El reporte supera el tamaño de una imagen. Usa PNG por piscicultura o PDF.");
+  const alto = Math.ceil(y + margen);
+  comprobarAltura(alto);
   canvas.width = ancho * escala;
   canvas.height = alto * escala;
   ctx.scale(escala, escala);
-  caja(0, 0, ancho, alto, fondo);
+  caja(0, 0, ancho, alto, { fondo: p.surface });
   operaciones.forEach((dibujar) => dibujar());
   return new Promise((resolve, reject) => canvas.toBlob(
     (blob) => blob?.size ? resolve(blob) : reject(new Error("El navegador no pudo generar el PNG completo.")), mime,

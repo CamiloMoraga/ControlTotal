@@ -57,7 +57,7 @@ test("presentación de eventos: precedencia de título, área histórica y tonos
   for (const [tipo, bordes] of [["Falla", "#b91c1c"], ["Alarma", "#b45309"], ["Incidencia", "#146f75"], [null, "#647384"]]) {
     const visual = presentacionEvento({ ...base, tipo });
     assert.deepEqual([visual.titulo, visual.tipo, visual.estado, visual.corte, visual.tono.borde, visual.area, visual.valor],
-      [tipo ?? "Evento operacional", tipo ?? "Sin tipo", "En curso", "Al corte: 1h 5m", bordes, null, null]);
+      [tipo ?? "Evento operacional", tipo ?? "Sin tipo", "En curso", "Duración: 1h 5m", bordes, null, null]);
   }
   const conMotivo = {
     ...base, tipo: "Alarma", fin: "2026-07-15T09:30:00Z", motivo: { nombre: "Motivo" },
