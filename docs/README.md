@@ -16,6 +16,7 @@ Este índice separa **requisitos confirmados por el proyecto**, **hechos comprob
 - [Reportes](modulos/reportes.md): requisitos sujetos a revisión antes de implementar.
 - [Bitácora](modulos/bitacora.md): bloque futuro pendiente, previsto en el grupo Reportes.
 - [Dashboard Operacional](modulos/dashboard.md): diseño aprobado; implementación pendiente.
+- [Histórico operacional](modulos/historico.md): backend de solo lectura completado técnicamente; interfaz pendiente.
 
 ## Planificación y documentación previa
 
