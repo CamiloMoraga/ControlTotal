@@ -25,5 +25,12 @@ Este registro distingue el historial indicado por el proyecto de lo comprobable 
 | Bloque 4.9.1: Histórico operacional — backend | **Completado técnicamente**, con QA automatizado aprobado | Consulta de solo lectura de Eventos, Cámaras, Bitácora y Reportes. Véase el [contrato del backend](../modulos/historico.md#contrato-del-backend-491). |
 | Bloque 4.9.2: Histórico operacional — interfaz | **Implementado técnicamente**, con pruebas focalizadas aprobadas | Vista privada `/historico` con autorización de servidor, filtros GET, paginación y enlaces al origen. Véase [Interfaz](../modulos/historico.md#interfaz-492). |
 | Cierre formal del bloque 4.9: Histórico operacional | Pendiente únicamente de validación en navegador | Ejecutar la [guía de validación manual](../modulos/historico.md#validación-pendiente-en-navegador). |
+| Bloque 4.10: Inicio operacional | **Implementado técnicamente**; pendiente únicamente de validación en navegador | Portada privada con 4 indicadores y 5 paneles de solo lectura. QA: 319/319 pruebas de autenticación e interfaz, 66/66 de PostgreSQL local, 20/20 conteos de tablas intactos tras cada rollback, lint, TypeScript y build (17/17) aprobados; 7 migraciones al día, ninguna nueva. Véase la [guía breve](#validación-manual-de-inicio-410). |
 
 No se asignan números de bloque a las funcionalidades cuyo orden aún no está definido. La [documentación de módulos](../README.md#módulos) distingue requisitos confirmados y decisiones pendientes.
+
+## Validación manual de Inicio (4.10)
+
+1. Abrir `/` con una sesión autorizada en escritorio y móvil. Revisar la distribución de los cuatro indicadores y cinco paneles sin recortes ni desplazamiento horizontal; la fecha debe verse como `DD/MM/YYYY`, sin etiquetas de ciudad ni de zona horaria.
+2. Recorrer los accesos con Tab, comprobar el foco visible y activarlos con Enter. Abrir un evento reciente y confirmar que `/eventos` muestra su detalle en `#evento-detalle`; comprobar también el listado de abiertos, los demás módulos y los accesos rápidos.
+3. Contrastar los estados con datos operacionales de un entorno de validación: eventos en curso, cámaras afectadas, cierre vigente, personal de Bitácora y avance de Parámetros en Santa Juana. Revisar también los estados vacíos. Si se puede simular una indisponibilidad sin afectar a usuarios ni datos, comprobar el mensaje genérico y «Recargar Inicio».
