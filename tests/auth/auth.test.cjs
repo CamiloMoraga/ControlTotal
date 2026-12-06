@@ -27,7 +27,7 @@ function environment(t) {
   });
 }
 
-function fixture(t) {
+function fixture(t, { camaras = false } = {}) {
   environment(t);
   const state = {
     user: { id: "user-id", email: allowedEmail, extraPrivateField: "not returned" },
@@ -37,12 +37,17 @@ function fixture(t) {
     eventoReads: [], waitUser: null,
   };
   const tx = {};
+  const camarasDb = {};
+  const camarasReads = [];
+  const centrosCamaras = [{ id: "centro-qa", nombre: "Centro QA", activa: true }];
+  const filasCamaras = [{ id: "camara-qa", tieneIncidenciaAbierta: true }];
+  const snapshotCamaras = { pisciculturas: [], totales: {} };
   const client = { auth: {
     getUser: async () => {
       state.userCalls++;
       if (state.userThrows) throw new Error("Auth unavailable");
       if (state.waitUser) await state.waitUser();
-      state.eventoReads.push(["authResolved"]);
+      (camaras ? camarasReads : state.eventoReads).push(["authResolved"]);
       return { data: { user: state.user }, error: state.userError };
     },
     signInWithPassword: async (input) => {
@@ -58,7 +63,11 @@ function fixture(t) {
   const load = moduleLoader({
     "next/navigation": { redirect },
     "next/cache": { revalidatePath: (...args) => state.revalidated.push(args) },
-    "@/lib/pisciculturas/data": { listPisciculturas: async () => [] },
+    "@/lib/pisciculturas/data": { listPisciculturas: async () => {
+      if (!camaras) return [];
+      camarasReads.push(["centros"]);
+      return centrosCamaras;
+    } },
     "@/components/configuracion/piscicultura-list": { PisciculturaList: () => null },
     "@/lib/parametros/data": { listParametros: async () => [] },
     "@/components/configuracion/parametro-list": { ParametroList: () => null },
@@ -67,11 +76,21 @@ function fixture(t) {
       listMotivosForCatalog: async () => { state.catalogReads.push("motivos"); return []; },
     },
     "@/components/configuracion/event-catalog-list": { EventCatalogList: () => null },
+    "@/components/configuracion/camara-list": { CamaraList: () => null },
+    "@/components/camaras/monitor-camaras": { MonitorCamaras: () => null },
+    "@/lib/camaras/queries": {
+      listCamarasConfiguracion: async (db) => { camarasReads.push(["catalogoCamaras", db]); return filasCamaras; },
+      getMonitorCamaras: async (db) => { camarasReads.push(["monitorCamaras", db]); return snapshotCamaras; },
+    },
     "@/lib/auditoria/data": { listAuditRecords: async () => ({ rows: [], total: 0, totalPages: 1, outOfRange: false }), getAuditDetail: async () => null },
     "@/components/auditoria/audit-filters": { AuditFiltersForm: () => null },
     "@/components/auditoria/audit-table": { AuditTable: () => null },
     "@/components/auditoria/audit-detail": { AuditDetailPanel: () => null },
     get ["@/lib/prisma"]() {
+      if (camaras) {
+        camarasReads.push(["importPrisma"]);
+        return { prisma: camarasDb };
+      }
       state.eventoReads.push(["importPrisma"]);
       return { prisma: { $transaction: async (callback, options) => {
         state.eventoReads.push(["transaction", options]);
@@ -114,7 +133,7 @@ function fixture(t) {
       },
     } }) },
   });
-  return { state, client, load, tx };
+  return { state, client, load, tx, camarasDb, camarasReads, centrosCamaras, filasCamaras, snapshotCamaras };
 }
 
 function form(email = allowedEmail, password = "test-only-password") {
@@ -329,6 +348,73 @@ test("/configuracion autoriza antes de consultar catálogos de eventos", async (
   assert.deepEqual(state.catalogReads, ["submotivos", "motivos"]);
   state.user.email = "other@example.test";
   await assert.rejects(Page(props), redirectedTo("/login?reason=denied"));
+  assert.deepEqual(state.catalogReads, ["submotivos", "motivos"]);
+});
+
+for (const page of ["camaras", "configuracion"]) {
+  const esCatalogo = page === "configuracion";
+  const ruta = esCatalogo ? "/configuracion?seccion=camaras" : "/camaras";
+  test(`${ruta}: verifica Auth antes de resolver parámetros, cargar Prisma o leer Cámaras`, { timeout: 5000 }, async (t) => {
+    const { state, load, camarasDb, camarasReads, centrosCamaras, filasCamaras, snapshotCamaras } =
+      fixture(t, { camaras: true });
+    const Page = load(`src/app/(app)/${page}/page.tsx`).default;
+    assert.deepEqual(camarasReads, [], "Cargar la página no debe cargar Prisma");
+    const props = { searchParams: { get then() {
+      camarasReads.push(["searchParams"]);
+      return (resolve) => resolve({ seccion: "camaras", catalogo: "submotivos" });
+    } } };
+    const started = Promise.withResolvers();
+    const gate = Promise.withResolvers();
+    state.waitUser = () => { started.resolve(); return gate.promise; };
+    const pending = Page(props);
+    try {
+      assert.equal(await Promise.race([pending.then(() => true), started.promise.then(() => false)]), false);
+      assert.deepEqual(camarasReads, [], "No debe haber lecturas con Auth pendiente");
+    } finally {
+      gate.resolve();
+    }
+    const vista = await pending;
+    state.waitUser = null;
+    assert.deepEqual(camarasReads, esCatalogo
+      ? [["authResolved"], ["searchParams"], ["importPrisma"], ["catalogoCamaras", camarasDb], ["centros"]]
+      : [["authResolved"], ["importPrisma"], ["monitorCamaras", camarasDb]]);
+    if (esCatalogo) {
+      const catalogo = vista.props.children.flat(Infinity).find((child) => child?.type?.name === "CamaraList");
+      assert.ok(catalogo);
+      assert.equal(catalogo.props.rows, filasCamaras);
+      assert.equal(catalogo.props.centros, centrosCamaras);
+    } else {
+      assert.equal(vista.type.name, "MonitorCamaras");
+      assert.equal(vista.props.snapshot, snapshotCamaras);
+    }
+
+    for (const [user, userError, reason] of [
+      [{ email: "other@example.test" }, null, "denied"],
+      [null, { name: "AuthSessionMissingError" }, "session"],
+      [null, { status: 503 }, "unavailable"],
+    ]) {
+      camarasReads.length = 0;
+      state.user = user;
+      state.userError = userError;
+      await assert.rejects(Page(props), redirectedTo(`/login?reason=${reason}`));
+      assert.deepEqual(camarasReads, [["authResolved"]]);
+    }
+    assert.deepEqual(state.catalogReads, []);
+    assert.deepEqual(state.eventoReads, []);
+  });
+}
+
+test("/configuracion no carga ni consulta Cámaras al abrir otras secciones", async (t) => {
+  const { load, state, camarasReads } = fixture(t, { camaras: true });
+  const Page = load("src/app/(app)/configuracion/page.tsx").default;
+  for (const [params, lecturas] of [
+    [{}, [["centros"]]],
+    [{ seccion: "parametros" }, []],
+    [{ seccion: "eventos", catalogo: "submotivos" }, []],
+  ]) {
+    assert.ok(await Page({ searchParams: Promise.resolve(params) }));
+    assert.deepEqual(camarasReads.splice(0), [["authResolved"], ...lecturas]);
+  }
   assert.deepEqual(state.catalogReads, ["submotivos", "motivos"]);
 });
 
