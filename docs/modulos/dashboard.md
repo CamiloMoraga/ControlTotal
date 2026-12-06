@@ -1,51 +1,52 @@
 # Dashboard Operacional
 
-**Estado:** diseño funcional y visual aprobado para un bloque futuro. **No implementado.** La primera etapa es de consulta y no requiere cambios en el esquema ni migraciones.
+**Estado:** backend de solo lectura (**4.8.1**) e interfaz privada en `/estadisticas` (**4.8.2**) implementados, ambos con QA automatizado aprobado. Para el cierre formal del bloque **4.8** solo resta la validación manual en navegador. Sin cambios de esquema ni migraciones.
 
-## Alcance y fuente de datos
+## Alcance
 
-El Dashboard resume los [Eventos operacionales](eventos.md) de todas las pisciculturas, incluida Santa Juana. No crea, edita, cierra ni duplica eventos. Las métricas se calculan mediante consultas agregadas de solo lectura en PostgreSQL, sobre `EventoOperacional` y sus referencias existentes. `EventoEstanque` aporta las etiquetas de estanques al detalle, no filas adicionales para los agregados. No se requieren tablas derivadas ni copias persistidas; la unidad de cálculo es el ID del evento.
+El Dashboard resume los [Eventos operacionales](eventos.md) de todas las pisciculturas, incluida Santa Juana. La unidad de cálculo es el ID del evento. No crea, edita, cierra ni duplica registros; tampoco persiste tablas derivadas. Las etiquetas de `EventoEstanque` se leen solo para el detalle de eventos en curso, nunca como filas adicionales de los agregados.
 
-El diseño podrá incorporar vistas de Cámaras y [Parámetros](parametros.md) en etapas futuras, sin mezclar sus datos ni indicadores en esta primera etapa. El parámetro de un evento es una referencia de clasificación, no una medición rutinaria, conforme a la [ADR 0001](../decisiones/0001-separacion-flujos-operacionales.md). El Dashboard no altera el alcance ni las reglas de Reportes.
+El parámetro asociado a un evento no es una medición rutinaria, conforme a la [ADR 0001](../decisiones/0001-separacion-flujos-operacionales.md). No se mezclan datos de Parámetros, Cámaras o Bitácora, ni se alteran las reglas de Reportes.
 
 ## Filtros e intervalo
 
-- Períodos disponibles: **7 días**, **15 días**, **Este mes** y **Personalizado**. El calendario y los límites de fecha se interpretan en `America/Santiago`. Para fechas seleccionadas por día, el inicio es inclusivo y el límite superior es el comienzo del día siguiente al último seleccionado, exclusivo.
-- El período se combina con filtros de **piscicultura**, **área**, **parámetro**, **motivo**, **submotivo** y **tipo** (`Falla`, `Alarma`, `Incidencia`). Las dimensiones aplicadas se cruzan entre sí; si se indican motivo y submotivo, se valida su pertenencia. El histórico conserva las referencias inactivas.
-- Los filtros se representan en la URL para poder compartir la selección y conservarla al recargar. El servidor valida el intervalo y las referencias antes de consultar; la lectura de datos y la futura exportación deben comprobar el acceso con `requireAuthorizedUser()`.
-- El histórico selecciona eventos que se solapan con la ventana `[desde, hasta)`: `inicio < hasta` y (`fin IS NULL` o `fin > desde`). Un evento iniciado antes del rango puede aparecer si sigue dentro de él; uno que termina exactamente en `desde` o empieza exactamente en `hasta` queda fuera.
+- `periodo=7d` (por defecto) incluye hoy y los seis días civiles anteriores; `15d`, hoy y los catorce anteriores; `mes`, desde el primer día del mes hasta hoy. `personalizado` requiere `desde` y `hasta` en `AAAA-MM-DD`, ambos inclusivos, en orden y con un máximo de 366 días. Los límites personalizados no se aplican a los períodos predefinidos.
+- Las fechas se interpretan en `America/Santiago`. El intervalo de instantes es `[desde, hasta)`: desde el primer instante del primer día hasta el primer instante del día siguiente al último seleccionado. No se presume que todos los días tienen 24 horas.
+- Los filtros opcionales `pisciculturaId`, `areaId`, `parametroId`, `motivoId`, `submotivoId` y `tipo` se combinan mediante AND. Cada filtro conocido admite un solo valor en la URL; se rechazan repeticiones. Los identificadores deben ser UUID existentes; si se seleccionan ambos, el submotivo debe pertenecer al motivo. Se ofrecen catálogos activos más la referencia histórica inactiva seleccionada de cada catálogo. Otras referencias inactivas siguen contándose y conservan su nombre cuando un resultado las utiliza.
+- `tipo` admite `FALLA`, `ALARMA` e `INCIDENCIA`; se traducen de forma exacta a `Falla`, `Alarma` e `Incidencia` en PostgreSQL. Sin filtro, los tipos nulos o textos históricos desconocidos conservan su lugar en el total como **Sin tipo** (`SIN_TIPO`), sin reclasificarlos. El detalle conserva el texto original.
+- El histórico selecciona `inicio < hasta` y (`fin IS NULL` o `fin > desde`). Incluye eventos iniciados antes que aún intersectan la ventana; excluye los que terminan exactamente en `desde` o empiezan exactamente en `hasta`.
 
-## Indicadores y reglas de cálculo
+## Indicadores y visualizaciones (4.8.2)
 
-| Indicador | Cálculo |
+| Vista | Regla |
 | --- | --- |
-| Total de eventos | Cantidad de IDs de evento distintos que coinciden con los filtros. |
-| Total de ocurrencias | Suma de `ocurrencias` de esos eventos, una vez por ID. El registro no contiene un instante para cada ocurrencia: el recorte temporal afecta las horas, no prorratea `ocurrencias`. |
-| Horas de impacto | Suma de la duración de cada evento dentro del intervalo. Para cada uno, calcular `máx(0, mín(hasta, fin efectivo) − máx(desde, inicio))` sobre instantes y convertir a horas. El fin efectivo es `fin` si existe y, si el evento está abierto, un único «ahora» para la consulta. Así, un abierto en una ventana pasada solo suma hasta el límite de esa ventana. No multiplicar las horas por ocurrencias ni por estanques. |
-| En curso | Entre los eventos filtrados, contar los abiertos (`fin = null`) que ya iniciaron al momento de la consulta. Mostrar el desglose por tipo y la cantidad de pisciculturas distintas afectadas. No confundir este indicador actual con los eventos que estaban abiertos en una fecha pasada. |
+| KPI | Total de IDs, suma de ocurrencias, horas de impacto, total en curso y centros distintos afectados en **todo** el universo filtrado. Las ocurrencias no se prorratean. |
+| En curso | Eventos filtrados con `fin = null` e `inicio <= ahora`, ordenados por inicio e ID descendentes; desglose por tipo y centros en curso por separado. Detalle con piscicultura, inicio, tipo, motivo/submotivo, área, parámetro/valor, estanques, personal, observación y horas transcurridas y en el período. |
+| Evolución | Gráfico nativo de línea con puntos que permite alternar entre eventos intersectados, iniciados y horas. La serie conserva un punto por fecha civil (`DD/MM`), incluso en días sin eventos, y reduce las etiquetas del eje en períodos largos. Un abierto conserva el solapamiento hasta el límite de consulta; uno cuyo inicio aún es futuro puede contar como intersectado, pero no suma horas ni está en curso. |
+| Eventos por piscicultura | Barras verticales agrupadas por centro con eventos: Falla en rojo, Alarma en ámbar, Incidencia en turquesa y dato histórico **Sin tipo** claramente etiquetado en la leyenda. Usa los nombres de las pisciculturas, sin etiquetas de ciudad; admite desplazamiento horizontal. Orden por total descendente, orden de catálogo y nombre. |
+| Ocurrencias por motivo | Dona por motivo (o **Sin motivo**): cantidad de ocurrencias como valor principal, eventos y porcentaje del total de ocurrencias. Orden por ocurrencias descendentes, eventos descendentes y nombre. La dona y su leyenda muestran los seis primeros y un **Otros (agrupados)** si hay más, distinto de cualquier motivo llamado «Otros». La tabla de desglose muestra cada motivo por separado, sin agruparlo. |
+| Ranking de parámetros | Tabla de eventos con parámetro asociado, incluso inactivo. Incluye nombre, unidad, estado, eventos, ocurrencias y horas; orden por eventos y horas descendentes, luego nombre. La barra dentro de la celda de eventos sirve de apoyo visual al número; no es un gráfico adicional. |
 
-Mostrar los KPI con formato `es-CL` (por ejemplo, `1.234,5` horas), sin convertir los valores de cálculo ni exportación en cadenas localizadas. Sumar antes de redondear para presentación. Los históricos sin tipo se mantienen en el total y se distinguen como **Sin tipo**, sin atribuirlos a una de las tres clasificaciones.
+No hay un gráfico independiente de barras horizontales ni una vista configurable en este bloque. Para cada evento, las horas de impacto provienen de `máx(0, mín(hasta, fin efectivo) − máx(desde, inicio))`, donde el fin efectivo es `fin` o un único «ahora» para toda la lectura. Se suman milisegundos antes de convertir a horas sin redondear las cifras de cálculo. La presentación usa formato `es-CL` con hasta dos decimales, sin ceros decimales forzados.
 
-## Jerarquía visual y análisis
+## Contrato del backend (4.8.1)
 
-Seguir la jerarquía de [`/eventos`](<../../src/app/(app)/eventos/page.tsx>): encabezado, controles de consulta y contenido. Después de la barra de filtros, mostrar los KPI y una vista compacta **EN CURSO**, con piscicultura, tipo, inicio y contexto del evento según disponibilidad. La vista permite ir al detalle en `/eventos`, que sigue a cargo de la gestión del registro.
+`getEstadisticasOperacionales(db, rawSearch, now?)` valida la URL antes de acceder a Prisma. Devuelve `{ ok: false, errors }` para errores de filtro (incluidas referencias inexistentes o incompatibles), o `{ ok: true, search, asOf, catalogos, resumen }`. `search.ventana` contiene los dos límites `Date` y todos los días civiles en orden. La lectura usa una única transacción `RepeatableRead` con consultas secuenciales, sin paginar eventos ni multiplicarlos por relaciones. Las referencias históricas faltantes en los catálogos de filtro y los estanques se cargan en lotes acotados. El cálculo puro se ejecuta fuera de la transacción usando la misma instantánea y el mismo reloj.
 
-Debajo del resumen, presentar visualizaciones que respondan al mismo conjunto de filtros:
+El Server Component de `/estadisticas` llama a `requireAuthorizedUser()` antes de consultar y mantiene Prisma en el servidor. La página muestra errores de filtros por campo y un mensaje genérico para fallos de infraestructura, sin exponer detalles internos. No se añadió un endpoint. `estadisticasHref` conserva los filtros de Estadísticas; `estadisticasEventosHref` genera los enlaces de **En curso** al detalle en `/eventos` y solo transfiere, como filtros, la piscicultura seleccionada y ambos límites en el formato que acepta Eventos.
 
-| Vista | Representación |
-| --- | --- |
-| Eventos por piscicultura | Barras verticales con el total de eventos por centro. |
-| Horas por motivo | Barras horizontales con la suma de horas de impacto por motivo. |
-| Distribución por tipo | Total de eventos por tipo: Falla en rojo, Alarma en ámbar e Incidencia en turquesa. Identificar cada tipo también por su etiqueta, no solo por el color. |
-| Ranking de parámetros | Orden por cantidad de eventos o por horas de impacto asociados al parámetro. No atribuir eventos sin referencia a un parámetro. |
-| Análisis configurable | Elegir agrupación por **motivo**, **submotivo**, **parámetro**, **área** o **piscicultura**, y métrica de **frecuencia** (suma de ocurrencias) o **impacto** (suma de horas recortadas). |
+## QA automatizado del bloque 4.8
 
-## Excel histórico
+El cierre técnico reportó lint y TypeScript sin diagnósticos; **291/291** pruebas de autenticación (incluidas **12 de interfaz**) y **55/55** de base de datos, con **20/20** conteos de tablas intactos y **0** `DeprecationWarning` de `pg` por consultas solapadas. El build aislado con configuración sintética completó **17/17** y las **7 migraciones** estaban al día. Las pruebas de interfaz usan HTML estático y dobles: no comprueban interacción real en navegador.
 
-El archivo Excel debe contener los registros del histórico que coincidan con los filtros, no solo una página ni el resumen de los gráficos. Cada evento ocupa una fila; si se incluyen sus estanques, se listan dentro de esa misma fila. Las ocurrencias y las horas recortadas se exportan en celdas numéricas, no como texto con coma decimal ni con la unidad añadida. La exportación utiliza las mismas definiciones de intervalo y duración que la vista.
+## Validación manual pendiente en navegador
 
-## Decisiones pendientes antes de implementar
+1. Abrir `/estadisticas` y aplicar **Últimos 7 días**, **Últimos 15 días**, **Este mes** y **Personalizado**. Confirmar el rango aplicado en `DD/MM/YYYY` sin etiqueta de zona horaria y comprobar los límites al aplicar fechas personalizadas.
+2. Combinar filtros y abrir por URL una referencia histórica inactiva para comprobar que se mantiene seleccionada y etiquetada. Verificar que al cambiar el motivo se limpia el submotivo y solo se ofrecen los correspondientes. Probar una URL inválida y volver con **Últimos 7 días**; comprobar que **Atrás** y **Adelante** restauran los filtros y resultados aplicados.
+3. Alternar las tres métricas de la línea y probar un rango personalizado de 366 días: confirmar que las marcas de fecha son legibles sin perder los puntos diarios. En las barras, comprobar los grupos, el desplazamiento horizontal y la leyenda, incluido **Sin tipo** cuando haya datos.
+4. Con más de seis motivos, verificar que solo la dona y su leyenda agrupan el resto, y que la tabla conserva cada motivo. Pasar el puntero y enfocar con el teclado un sector o una fila de la leyenda; comprobar que **Escape** cierra el detalle. En el ranking, revisar el orden, los valores y la barra de apoyo.
+5. Desde **En curso**, abrir **Ver en Eventos** y confirmar que `/eventos` abre el detalle y conserva ambos límites. Revisar que la consola del navegador no muestre errores ni avisos durante el recorrido.
 
-1. **Ruta definitiva:** elegir entre [`/estadisticas`](<../../src/app/(app)/estadisticas/page.tsx>), que hoy muestra un estado vacío de Estadísticas en el grupo Análisis, y [`/`](<../../src/app/(app)/page.tsx>), que hoy muestra Inicio con accesos a módulos y tarjetas «Sin datos». Ambos son privados; ninguno implementa este Dashboard.
-2. **Librería de visualización:** evaluar compatibilidad con React 19 y Next.js 16. Este documento no elige una librería.
-3. **Política de exportación en servidor:** definir límites y tratamiento de solicitudes voluminosas antes de implementar la descarga. No se define una ruta de exportación en este bloque documental.
+## Exportación
+
+La exportación histórica queda postergada y no tiene ruta asignada. Antes de implementarla se deben definir límites y tratamiento de solicitudes voluminosas; deberá aplicar las mismas reglas de autorización, filtro y cálculo.
