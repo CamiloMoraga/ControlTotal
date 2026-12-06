@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
 import type { Prisma } from "../../src/generated/prisma/client";
 import {
   queryCatalogosActivosEvento, queryEventoDetalle, queryEventos, queryPisciculturasFiltroEvento,
@@ -102,9 +103,19 @@ async function fixtureState(tx: Prisma.TransactionClient, id: string) {
 
 test("Eventos operacionales en PostgreSQL: servicios, consultas e integridad de fixtures", async (t) => {
   const db = testClient();
+  // pg emite esta deprecación una sola vez por proceso: escuchar antes de la primera consulta.
+  const pgWarnings: string[] = [];
+  const onWarning = (warning: Error) => {
+    if (warning.name === "DeprecationWarning" &&
+        warning.message.startsWith("Calling client.query() when the client is already executing a query")) {
+      pgWarnings.push(warning.message);
+    }
+  };
+  process.on("warning", onWarning);
   try {
     const before = await snapshot(db);
-    assert.equal(Object.keys(before).length, 19);
+    assert.equal(Object.keys(before).length, 20);
+    t.diagnostic(`Eventos antes: ${JSON.stringify(before)}`);
 
     await t.test("alta, edición, no-op, cierre y reapertura: auditoría y ninguna medición rutinaria", () =>
       withRollback(db, async (tx) => {
@@ -585,8 +596,18 @@ test("Eventos operacionales en PostgreSQL: servicios, consultas e integridad de 
         assert.deepEqual(await fixtureState(tx, target.id), before);
       }));
 
-    assert.deepEqual(await snapshot(db), before, "Los escenarios de Eventos no alteran las 19 tablas");
+    const after = await snapshot(db);
+    t.diagnostic(`Eventos después: ${JSON.stringify(after)}`);
+    assert.deepEqual(after, before, "Los escenarios de Eventos no alteran las 20 tablas");
   } finally {
-    await db.$disconnect();
+    try {
+      await db.$disconnect();
+    } finally {
+      await setImmediate();
+      process.off("warning", onWarning);
+    }
   }
+  await t.test("listado y detalle sin deprecación pg por consultas solapadas", () => {
+    assert.deepEqual(pgWarnings, []);
+  });
 });

@@ -118,13 +118,13 @@ function scopedReader(tx) {
   };
 }
 
-test("Cámaras en PostgreSQL local: rollback incondicional y 19 conteos intactos", async (t) => {
+test("Cámaras en PostgreSQL local: rollback incondicional y 20 conteos intactos", async (t) => {
   const db = testClient();
   try {
     const before = await snapshot(db);
-    assert.equal(Object.keys(before).length, 19);
+    assert.equal(Object.keys(before).length, 20);
     assert.ok(Object.values(before).every(Number.isInteger));
-    t.diagnostic(`Antes (19 tablas): ${JSON.stringify(before)}`);
+    t.diagnostic(`Antes (20 tablas): ${JSON.stringify(before)}`);
     const pgWarnings = [];
     const onWarning = (warning) => {
       if (warning.name === "DeprecationWarning" &&
@@ -432,8 +432,8 @@ test("Cámaras en PostgreSQL local: rollback incondicional y 19 conteos intactos
       }
       try {
         const after = await snapshot(db);
-        t.diagnostic(`Después (19 tablas): ${JSON.stringify(after)}`);
-        assert.deepEqual(after, before, "Los rollbacks deben conservar los 19 conteos");
+        t.diagnostic(`Después (20 tablas): ${JSON.stringify(after)}`);
+        assert.deepEqual(after, before, "Los rollbacks deben conservar los 20 conteos");
       } catch (error) {
         finalErrors.push(error);
       }

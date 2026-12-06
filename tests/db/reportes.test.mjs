@@ -80,12 +80,12 @@ const cabeceraDb = (tx) => tx.reporteUnificado.findUnique({ where: { fechaEmisio
 const detallesDb = (tx, reporteId) =>
   tx.reporteUnificadoPiscicultura.findMany({ where: { reporteId }, orderBy: { id: "asc" } });
 
-test("Reportes en PostgreSQL local, rollback incondicional, 19 conteos y seed intactos", async (t) => {
+test("Reportes en PostgreSQL local, rollback incondicional, 20 conteos y seed intactos", async (t) => {
   const db = testClient(); // Guardia de controltotal_dev, loopback, puerto 5434, antes de crear el cliente.
   try {
     const before = await snapshot(db);
     const seedBefore = await centrosSeed(db);
-    assert.equal(Object.keys(before).length, 19);
+    assert.equal(Object.keys(before).length, 20);
     assert.ok(Object.values(before).every(Number.isInteger));
     assert.deepEqual(seedBefore.map(({ codigo }) => codigo).sort(), [...universo, ...soloCamaras].sort());
     t.diagnostic(`Antes: ${JSON.stringify(before)}`);

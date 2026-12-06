@@ -6,7 +6,7 @@ const tables = ["piscicultura", "parametro", "jornada_parametros", "muestra_para
   "medicion_parametro", "camara", "incidencia_camara", "reporte_diario",
   "reporte_diario_piscicultura", "reporte_unificado", "reporte_unificado_piscicultura",
   "evento_operacional", "evento_estanque", "categoria_evento", "condicion_evento",
-  "area_operacional", "motivo_evento", "submotivo_evento", "auditoria"] as const;
+  "area_operacional", "motivo_evento", "submotivo_evento", "auditoria", "bitacora_diaria"] as const;
 
 export function assertLocalTestDatabase() {
   const value = process.env.DATABASE_URL;

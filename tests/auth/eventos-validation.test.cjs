@@ -226,13 +226,21 @@ test("el tope de página no recorta el total aunque haya más resultados", async
   const total = EVENTO_LIMITS.page + 1;
   const counted = [];
   const selected = [];
-  const db = { eventoOperacional: {
-    count: async ({ where }) => { counted.push(where); return total; },
-    findMany: async ({ where, skip, take }) => {
-      selected.push({ where, skip, take });
-      return [{ id, estanques: [] }];
+  const db = {
+    eventoOperacional: {
+      count: async ({ where }) => { counted.push(where); return total; },
+      findMany: async ({ where, skip, take }) => {
+        selected.push({ where, skip, take });
+        return [{
+          id, pisciculturaId: id, inicio: new Date("2026-01-16T12:30:00Z"), fin: null, tipo: "Alarma",
+          ocurrencias: 1, personal: null, observacion: null, valor: null,
+          categoriaId: null, condicionId: null, areaId: null, motivoId: null, submotivoId: null, parametroId: null,
+        }];
+      },
     },
-  } };
+    piscicultura: { findMany: async () => [{ id, nombre: "Centro de prueba" }] },
+    eventoEstanque: { findMany: async () => [] },
+  };
   const filters = validateEventoFilters({ pisciculturaId: id, estado: "abierto", pageSize: "1" }).data;
   const prior = await queryEventos(db, { ...filters, page: EVENTO_LIMITS.page - 1 });
   const last = await queryEventos(db, { ...filters, page: EVENTO_LIMITS.page });

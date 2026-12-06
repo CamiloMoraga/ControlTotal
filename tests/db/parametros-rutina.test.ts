@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { Prisma } from "../../src/generated/prisma/client";
 import { queryEventos } from "../../src/lib/eventos/queries";
 import { validateEventoFilters } from "../../src/lib/eventos/validation";
@@ -63,11 +64,20 @@ const save = (
   fecha, expectedUpdatedAt, sistema, hora, mediciones, flujoAbierto, configuracion,
 })).data);
 
-test("Rutina Santa Juana en PostgreSQL: servicios inyectados, rollback y 19 tablas intactas", async (t) => {
+test("Rutina Santa Juana en PostgreSQL: servicios inyectados, rollback y 20 tablas intactas", async (t) => {
   const db = testClient();
+  // Node aísla este archivo: una advertencia de Eventos no consume la deprecación de Rutina.
+  const pgWarnings: string[] = [];
+  const onWarning = (warning: Error) => {
+    if (warning.name === "DeprecationWarning" &&
+        warning.message.startsWith("Calling client.query() when the client is already executing a query")) {
+      pgWarnings.push(warning.message);
+    }
+  };
+  process.on("warning", onWarning);
   try {
     const before = await snapshot(db);
-    assert.equal(Object.keys(before).length, 19);
+    assert.equal(Object.keys(before).length, 20);
     t.diagnostic(`Rutina antes: ${JSON.stringify(before)}`);
     try {
       await t.test("fallback, herencia por fecha y snapshots congelados al crear por muestra/cabecera", () =>
@@ -507,9 +517,17 @@ test("Rutina Santa Juana en PostgreSQL: servicios inyectados, rollback y 19 tabl
     } finally {
       const after = await snapshot(db);
       t.diagnostic(`Rutina después: ${JSON.stringify(after)}`);
-      assert.deepEqual(after, before, "El rollback debe preservar los 19 conteos");
+      assert.deepEqual(after, before, "El rollback debe preservar los 20 conteos");
     }
   } finally {
-    await db.$disconnect();
+    try {
+      await db.$disconnect();
+    } finally {
+      await setImmediate();
+      process.off("warning", onWarning);
+    }
   }
+  await t.test("lecturas de Rutina y del listado de Eventos sin deprecación pg por consultas solapadas", () => {
+    assert.deepEqual(pgWarnings, []);
+  });
 });

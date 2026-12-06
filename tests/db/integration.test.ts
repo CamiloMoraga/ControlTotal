@@ -241,7 +241,7 @@ test("PostgreSQL local y relaciones Prisma: todas las escrituras se revierten", 
     });
 
     const after = await snapshot(db);
-    assert.equal(Object.keys(before).length, 19);
+    assert.equal(Object.keys(before).length, 20);
     assert.deepEqual(after, before, "Las pruebas alteraron datos persistentes");
     console.log(`Conteos finales idénticos en las ${Object.keys(before).length} tablas`);
     console.log(JSON.stringify(after));

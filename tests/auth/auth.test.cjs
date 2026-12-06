@@ -9,7 +9,7 @@ const allowedEmail = "operator@example.test";
 const eventoId = "96b516de-4cf6-454b-b558-241844258d84";
 const motivoHistoricoId = "945997b0-0cf0-4133-9773-d16b4a166a65";
 const pages = ["", "parametros", "camaras", "reportes", "reportes/diario", "reportes/unificado",
-  "eventos", "historico", "estadisticas", "configuracion", "auditoria"];
+  "bitacora", "eventos", "historico", "estadisticas", "configuracion", "auditoria"];
 
 function environment(t) {
   const values = {
@@ -78,6 +78,10 @@ function fixture(t, { camaras = false } = {}) {
     "@/components/configuracion/event-catalog-list": { EventCatalogList: () => null },
     "@/components/configuracion/camara-list": { CamaraList: () => null },
     "@/components/camaras/monitor-camaras": { MonitorCamaras: () => null },
+    "@/components/bitacora/bitacora-editor": { BitacoraEditor: () => null },
+    "@/lib/bitacora/queries": {
+      getBitacoraDia: async () => ({ fecha: "2026-07-15", hoySantiago: "2026-07-15", esHoy: true, centros: [] }),
+    },
     "@/lib/camaras/queries": {
       listCamarasConfiguracion: async (db) => { camarasReads.push(["catalogoCamaras", db]); return filasCamaras; },
       getMonitorCamaras: async (db) => { camarasReads.push(["monitorCamaras", db]); return snapshotCamaras; },

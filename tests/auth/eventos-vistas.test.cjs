@@ -238,14 +238,25 @@ test("eliminar: enlaces de tarjetas, tabla y detalle, resumen sin catálogos y d
 
 test("la proyección del listado incluye observación textual y nula sin cambiar filtro, orden o paginación", async () => {
   const where = { pisciculturaId: site, OR: [{ fin: null }, { fin: { gt: filters.desde } }] };
-  const db = { eventoOperacional: {
-    count: async (args) => { assert.deepEqual(args, { where }); return 5; },
-    findMany: async ({ select, ...args }) => {
-      assert.equal(select.observacion, true);
-      assert.deepEqual(args, { where, orderBy: [{ inicio: "desc" }, { id: "desc" }], skip: 2, take: 2 });
-      return [{ id, observacion: "Línea 1\nLínea 2", estanques: [] }, { id: closedId, observacion: null, estanques: [] }];
+  const db = {
+    eventoOperacional: {
+      count: async (args) => { assert.deepEqual(args, { where }); return 5; },
+      findMany: async ({ select, ...args }) => {
+        assert.equal(select.observacion, true);
+        assert.deepEqual(args, { where, orderBy: [{ inicio: "desc" }, { id: "desc" }], skip: 2, take: 2 });
+        const fila = {
+          pisciculturaId: site, tipo: event.tipo, ocurrencias: event.ocurrencias, personal: null, valor: null,
+          categoriaId: null, condicionId: null, areaId: null, motivoId: null, submotivoId: null, parametroId: null,
+        };
+        return [
+          { ...fila, id, inicio: event.inicio, fin: null, observacion: "Línea 1\nLínea 2" },
+          { ...fila, id: closedId, inicio: new Date("2026-07-15T13:00:00Z"), fin: new Date("2026-07-15T14:30:00Z"), observacion: null },
+        ];
+      },
     },
-  } };
+    piscicultura: { findMany: async () => [event.piscicultura] },
+    eventoEstanque: { findMany: async () => [] },
+  };
   const { rows, ...result } = await queryEventos(db, parseEventoSearch({ ...rawFilters, vista: "tabla" }).data);
   assert.deepEqual(rows.map(({ observacion }) => observacion), ["Línea 1\nLínea 2", null]);
   assert.deepEqual(result, { page: 2, pageSize: 2, total: 5, hasNext: true });
@@ -345,9 +356,13 @@ test("selector diario inmediato, rango manual plegado, vista, paginación y pane
 });
 
 test("consulta de solapamiento simulada: ambos eventos cruzan medianoche sin recortar el inicio ni perder el badge", async () => {
+  const fila = {
+    pisciculturaId: site, tipo: event.tipo, ocurrencias: event.ocurrencias, observacion: event.observacion, personal: null, valor: null,
+    categoriaId: null, condicionId: null, areaId: null, motivoId: null, submotivoId: null, parametroId: null,
+  };
   const cruces = [
-    { ...event, inicio: new Date("2026-11-29T02:30:00.007Z"), fin: new Date("2026-11-29T04:00:00Z") },
-    { ...event, id: closedId, inicio: new Date("2026-12-02T02:45:00.009Z"), fin: null },
+    { ...fila, id, inicio: new Date("2026-11-29T02:30:00.007Z"), fin: new Date("2026-11-29T04:00:00Z") },
+    { ...fila, id: closedId, inicio: new Date("2026-12-02T02:45:00.009Z"), fin: null },
   ];
   const { EventoList } = moduleLoader({
     "next/link": ({ prefetch, ...props }) => createElement("a", props),
@@ -356,15 +371,19 @@ test("consulta de solapamiento simulada: ambos eventos cruzan medianoche sin rec
     const desde = new Date(from);
     const hasta = new Date(to);
     const fixtures = [...cruces,
-      { ...event, id: "termina-en-desde", inicio: new Date(desde - 1), fin: desde },
-      { ...event, id: "empieza-en-hasta", inicio: hasta, fin: null },
+      { ...fila, id: "termina-en-desde", inicio: new Date(desde - 1), fin: desde },
+      { ...fila, id: "empieza-en-hasta", inicio: hasta, fin: null },
     ];
     const buscar = ({ where }) => {
       assert.deepEqual(where, { pisciculturaId: site, inicio: { lt: hasta }, OR: [{ fin: null }, { fin: { gt: desde } }] });
       return fixtures.filter(({ inicio, fin }) => inicio < where.inicio.lt && (fin === null || fin > where.OR[1].fin.gt));
     };
     const esperado = dia <= "2026-11-29" ? cruces[0] : dia >= "2026-12-01" ? cruces[1] : null;
-    const db = { eventoOperacional: { count: async (args) => buscar(args).length, findMany: async (args) => buscar(args) } };
+    const db = {
+      eventoOperacional: { count: async (args) => buscar(args).length, findMany: async (args) => buscar(args) },
+      piscicultura: { findMany: async () => [event.piscicultura] },
+      eventoEstanque: { findMany: async () => [] },
+    };
     for (const vista of ["tarjetas", "tabla"]) {
       const { data, values } = parseEventoSearch({ dia, vista, pisciculturaId: site });
       const result = await queryEventos(db, data);

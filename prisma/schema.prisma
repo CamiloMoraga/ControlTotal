@@ -47,8 +47,29 @@ model Piscicultura {
   reportesDiariosPiscicultura    ReporteDiarioPiscicultura[]
   reportesUnificadosPiscicultura ReporteUnificadoPiscicultura[]
   eventosOperacionales           EventoOperacional[]
+  bitacoras                      BitacoraDiaria[]
 
   @@map("piscicultura")
+}
+
+/// Bitácora diaria operacional por centro (Rahue, PCC y Santa Juana).
+/// Independiente de ReporteUnificado, EventoOperacional y JornadaParametros (ADR 0001).
+model BitacoraDiaria {
+  id             String   @id @default(uuid()) @db.Uuid
+  pisciculturaId String   @map("piscicultura_id") @db.Uuid
+  fecha          DateTime @db.Date
+  cabana         String?  @db.Text
+  tarde          String?  @db.Text
+  noche          String?  @db.Text
+  contenido      String?  @db.Text
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  piscicultura Piscicultura @relation(fields: [pisciculturaId], references: [id], onDelete: Restrict)
+
+  @@unique([pisciculturaId, fecha])
+  @@index([fecha])
+  @@map("bitacora_diaria")
 }
 
 model Parametro {

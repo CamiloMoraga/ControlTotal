@@ -24,6 +24,11 @@ export const modules = {
     title: "Eventos",
     description: "Gestión de incidencias operacionales.",
   },
+  bitacora: {
+    href: "/bitacora",
+    title: "Bitácora",
+    description: "Registro diario de actividades y personal de turno por piscicultura.",
+  },
   historico: {
     href: "/historico",
     title: "Histórico",
@@ -55,7 +60,7 @@ export const parametrosNavigation = [
 
 export const navigationGroups = [
   { title: "Operación", items: ["inicio", "parametros", "camaras"] },
-  { title: "Reportes", items: ["diario", "eventos"] },
+  { title: "Reportes", items: ["diario", "eventos", "bitacora"] },
   { title: "Análisis", items: ["historico", "estadisticas"] },
   { title: "Sistema", items: ["configuracion", "auditoria"] },
 ] as const satisfies ReadonlyArray<{
