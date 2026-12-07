@@ -1,7 +1,8 @@
 import "dotenv/config";
 import { defineConfig } from "prisma/config";
+import { parsePostgresConnectionUrl } from "./src/lib/postgres-connection";
 
-const databaseUrl = process.env.DATABASE_URL?.trim();
+const directConnection = parsePostgresConnectionUrl(process.env.DIRECT_URL, "DIRECT_URL");
 
 export default defineConfig({
   schema: "prisma/schema.prisma",
@@ -9,6 +10,6 @@ export default defineConfig({
     path: "prisma/migrations",
     seed: "prisma db execute --file prisma/seed.sql",
   },
-  // Generation and validation only need the schema. Data commands require a URL.
-  ...(databaseUrl ? { datasource: { url: databaseUrl } } : {}),
+  // Schema-only commands work without a datasource URL; data commands fail without it.
+  ...(directConnection ? { datasource: { url: directConnection.url } } : {}),
 });

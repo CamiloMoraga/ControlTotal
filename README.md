@@ -7,8 +7,9 @@ manual de los bloques 4.1–4.10 y de Auditoría fue satisfactoria. El
 [registro de cierre](docs/planificacion/roadmap.md#cierre-de-la-fase-4) separa
 esa confirmación del QA histórico. En la
 [Fase 5](docs/planificacion/roadmap.md#fase-5--preparación-y-puesta-en-producción-de-control-total-v2)
-se registró la línea base 5.1 y se completó la validación local de 5.2.
-Vercel y los hallazgos H03–H10 siguen pendientes; no hay autorización de
+se registró la línea base 5.1 y se validaron localmente 5.2 y la separación
+de conexiones de 5.3.1 (parte local de H03). La verificación remota de H03,
+la validación en Vercel y H04–H10 siguen pendientes; no hay autorización de
 salida a producción.
 
 ## Stack actual
@@ -75,11 +76,20 @@ Inicio, Dashboard, Histórico y la interfaz de Auditoría ofrecen consultas.
 Control Total utiliza PostgreSQL 18 en Docker durante desarrollo. Se requiere
 Docker con Docker Compose. Crear `.env` a partir de `.env.example` si no existe y
 configurar `POSTGRES_PASSWORD` con una contraseña exclusiva de desarrollo.
-Configurar `DATABASE_URL` con la conexión local:
-`postgresql://controltotal:<contraseña-local>@localhost:5434/controltotal_dev?schema=public`.
-Si la contraseña contiene caracteres reservados de URL, codificarlos en la URL.
-`DIRECT_URL` figura en `.env.example`, pero el cliente y el CLI actuales no la usan.
-Las credenciales locales se guardan únicamente en `.env`, que no se versiona.
+Configurar ambas variables de forma explícita, aunque apunten al mismo Docker
+local sin TLS:
+
+```env
+DATABASE_URL=postgresql://controltotal:<contraseña-local-codificada>@localhost:5434/controltotal_dev?schema=public
+DIRECT_URL=postgresql://controltotal:<contraseña-local-codificada>@localhost:5434/controltotal_dev?schema=public
+```
+
+Codificar los caracteres reservados de la contraseña. Conservar el `.env`
+existente y no versionarlo; si falta `DIRECT_URL`, configurarla explícitamente
+en el entorno local antes de usar comandos de datos del CLI. `DATABASE_URL`
+es sólo para la aplicación y sus pruebas; `DIRECT_URL` es sólo para el CLI
+y nunca actúa como respaldo del runtime. En entornos remotos deben tener
+credenciales separadas. No mostrar ni registrar las URLs completas.
 Configurar también Supabase Auth según la sección siguiente.
 
 ```bash
@@ -121,10 +131,12 @@ npm run prisma:migrate:status
 npm run prisma:seed
 ```
 
-El CLI carga `DATABASE_URL` desde `.env` mediante `prisma.config.ts` cuando
-está configurada. `npm run prisma:validate` y `npm run prisma:generate` no
-requieren esa variable ni una conexión a la base. Los comandos de datos,
-como las migraciones y el seed, sí requieren conexión configurada. El cliente
+El CLI lee sólo `DIRECT_URL` mediante `prisma.config.ts`. `migrate dev`,
+`migrate status`, `db seed` y `db pull` (introspección; sin script npm propio)
+requieren esa URL. `migrate dev` y el seed se reservan para desarrollo local;
+para inspeccionar el esquema sin sobrescribirlo, usar `npm exec -- prisma db pull --print`
+sólo contra el destino autorizado. `npm run prisma:validate` y
+`npm run prisma:generate` funcionan sin ninguna URL ni conexión. El cliente
 generado se guarda en `src/generated/prisma` y está ignorado por Git. El esquema
 incluye 20 modelos y tres enums. La migración inicial
 `20261008181019_init_control_total` crea las tablas, relaciones, índices y
@@ -138,22 +150,24 @@ datos maestros; sus catálogos de eventos se limitan a los valores predeterminad
 confirmados en el código legacy. Motivos, submotivos y opciones adicionales
 configuradas en Firestore siguen pendientes de confirmar.
 
-Supabase se utiliza exclusivamente para
-autenticación, sesiones e identidad; los datos operacionales permanecen en
-PostgreSQL Docker y se acceden mediante Prisma. No se crean tablas de usuarios
-o sesiones locales ni se consultan tablas operacionales mediante Supabase.
+El servicio Supabase usado actualmente es Auth, para autenticación, sesiones e
+identidad. Los datos operacionales locales permanecen en PostgreSQL Docker y
+se acceden mediante Prisma, no mediante la Data API. No se crean tablas de
+usuarios o sesiones locales.
 
 ### Cliente Prisma y pruebas relacionales
 
 `src/lib/prisma.ts` exporta el cliente para código de servidor Node.js. Usa el
 cliente generado, `@prisma/adapter-pg` 7.10.1 y `pg`. La aplicación exige
-`DATABASE_URL` al primer intento de conexión: recorta los espacios, exige
-una URL `postgres:` o `postgresql:` con host y rechaza un valor ausente o
-inválido sin mostrarlo. Se marca `server-only` y guarda
-el cliente en `globalThis` durante desarrollo para reutilizar el pool entre
-recargas de Next.js. Las operaciones privadas verifican autorización antes
-de acceder a datos. El layout privado declara el runtime Node.js;
-no se debe importar este módulo en Client Components ni en Proxy.
+`DATABASE_URL` al primer intento de conexión y no muestra el valor si es
+inválido. El cliente `server-only` se comparte a nivel de módulo y se guarda
+en `globalThis` durante desarrollo para reutilizar el pool entre recargas de
+Next.js. El pool tiene hasta 2 conexiones, 5 s de espera de conexión y 5 s de
+inactividad. Las operaciones privadas verifican autorización antes de acceder
+a datos. El layout privado declara el runtime Node.js; no se debe importar
+este módulo en Client Components ni en Proxy. Véase el
+[contrato de conexiones PostgreSQL](docs/arquitectura/conexiones-postgresql.md)
+para TLS, roles y presupuesto del pool.
 
 Los scripts y pruebas crean un cliente independiente mediante
 `createPrismaClient()` de `src/lib/prisma-client.ts` y siempre esperan
@@ -203,8 +217,8 @@ CONTROL_USER_EMAIL=asistente.controlymonitoreo@cermaq.com
 ```
 
 Se utiliza exclusivamente la clave publicable; no configurar claves de servicio
-ni claves secretas en el cliente. Mantener `DATABASE_URL` apuntando a PostgreSQL
-Docker en `localhost:5434`.
+ni claves secretas en el cliente. Mantener `DATABASE_URL` y `DIRECT_URL`
+apuntando a PostgreSQL Docker en `localhost:5434` para desarrollo local.
 
 El proyecto Supabase remoto debe estar activo y accesible para permitir el
 inicio de sesión local y verificar sesiones existentes. La cuenta debe existir
@@ -281,9 +295,12 @@ npm run start
 ```
 
 `npm ci` instala según el lockfile. `npm run build` ejecuta explícitamente
-`npm run prisma:generate && next build --webpack`; no requiere `DATABASE_URL`
-ni acceso al PostgreSQL operacional. Ni la instalación ni el build ejecutan
-migraciones o seed. Configurar PostgreSQL y Supabase Auth para usar la aplicación.
+`npm run prisma:generate && next build --webpack`; no requiere `DATABASE_URL`,
+`DIRECT_URL` ni acceso al PostgreSQL operacional. Ni la instalación ni el build
+ejecutan migraciones o seed. Un futuro `prisma migrate deploy` se ejecutará
+sólo en un [job autorizado con preflight](docs/arquitectura/conexiones-postgresql.md#comandos-y-despliegue),
+no desde el build ni desde un script npm remoto nuevo. Configurar PostgreSQL y
+Supabase Auth para usar la aplicación.
 `npm run start` sirve la compilación de producción en el puerto 3000.
 Los scripts de desarrollo y compilación utilizan Webpack.
 

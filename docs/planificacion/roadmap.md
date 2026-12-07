@@ -58,7 +58,7 @@ producción; la validación en Vercel sigue pendiente.
 | --- | --- |
 | **H01 — Dependencias** | **Cerrado en alcance local.** `npm ls` confirmó `cross-spawn` `7.1.2`, `minimatch` `11.0.10` y `3.1.5`, y `effect` `3.22.6` bajo el override acotado a `@prisma/config@7.10.1`. Prisma, su cliente y adaptador permanecen en `7.10.1`; Next.js permanece en `16.4.6`. Las auditorías completa y sin dev no reportaron vulnerabilidades. |
 | **H02 — Build sin PostgreSQL** | **Corregido y validado localmente; Vercel pendiente.** `npm run build` genera Prisma antes de Next; `generate` y `validate` no requieren URL. El adaptador exige una URL PostgreSQL válida con host al acceder a datos, no al cargar el módulo. Instalar o compilar no ejecuta migraciones ni seed. |
-| **H03–H10** | **Pendientes.** No abordados por estas correcciones. |
+| **H03–H10** | No abordados en 5.2. El avance local de H03 se registra en 5.3.1. |
 
 El override de `effect` es temporal: la compatibilidad con `@prisma/config`
 se comprobó en los flujos locales de Prisma cubiertos por el QA, no como
@@ -92,3 +92,32 @@ En los controles focalizados previos, `migrate status` y el seed fallaron
 antes de conectar al no recibir una URL efectiva. Una URL de sólo espacios
 se trata como ausente; en runtime también se rechazan URLs inválidas, de
 otros protocolos o sin host.
+
+### 5.3.1 — Separación de conexiones PostgreSQL
+
+**H03: parte local implementada y validada.** La aplicación usa sólo
+`DATABASE_URL` y el CLI de Prisma sólo `DIRECT_URL`, sin fallback. Se conserva
+el cliente diferido y se fija un pool de 2 conexiones por instancia, con 5 s
+de espera de conexión y 5 s de inactividad. El
+[contrato de conexiones](../arquitectura/conexiones-postgresql.md) distingue la
+configuración vigente de las propuestas para Supabase y Vercel.
+
+#### QA local de 5.3.1
+
+Base `d4dbddf1` con el diff de 5.3.1, Node `24.19.0` y npm `11.17.0`.
+
+| Verificación | Resultado informado por QA |
+| --- | --- |
+| `npm ci` limpio | 529 paquetes instalados; lockfile intacto. |
+| `npm run build` (dos ejecuciones) | Ambas con salida 0, sin red ni URLs de base de datos. Cada una informó 4/4 prerenderizados y 13 rutas privadas dinámicas. |
+| `npm run prisma:validate`, `npm run prisma:generate`, `npm run lint` y TypeScript (`tsc`) | Todos con salida 0; `validate` y `generate` sin URLs. |
+| `npm run test:auth` | 340/340 aprobadas (21 nuevas). Incluye validación de URLs, separación runtime/CLI, TLS sintético, singleton y configuración del pool. |
+| `npm run test:db` | 67/67 aprobadas en PostgreSQL local (1 nueva). Ocho `SELECT` concurrieron sobre dos sesiones con solapamiento y reutilización de ambas; 20/20 conteos de tablas preservados. |
+| `npm run prisma:migrate:status` | 7/7 al día usando sólo la `DIRECT_URL` local ya configurada. Sólo con una `DATABASE_URL` sintética y sin red, falló por falta de datasource, como se esperaba, sin exponer credenciales. |
+| `npm audit` con y sin dependencias de desarrollo | 0 vulnerabilidades en ambas auditorías. |
+
+Los casos TLS son sintéticos: no verificaron certificados ni conexiones remotas.
+La prueba de pool observó concurrencia y reutilización local, no midió el
+vencimiento de los timeouts. **H03 no se cierra en remoto:** la conectividad,
+TLS, roles, `search_path`, Supabase y el comportamiento en Vercel quedan para
+5.4. No se iniciaron 5.3.2 ni 5.4, ni se aplicaron cambios globales o remotos.

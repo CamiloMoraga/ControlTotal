@@ -1,16 +1,29 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
+import { parsePostgresConnectionUrl } from "./postgres-connection";
 
 function createPgAdapter() {
-  const connectionString = process.env.DATABASE_URL?.trim();
-  if (!connectionString) {
-    throw new Error("DATABASE_URL es obligatoria para conectar Prisma a PostgreSQL local");
+  const connection = parsePostgresConnectionUrl(process.env.DATABASE_URL, "DATABASE_URL");
+  if (!connection) {
+    throw new Error("DATABASE_URL es obligatoria para conectar Prisma a PostgreSQL");
   }
-  const url = URL.parse(connectionString);
-  if (!url?.hostname || (url.protocol !== "postgres:" && url.protocol !== "postgresql:")) {
-    throw new Error("DATABASE_URL debe ser una URL PostgreSQL válida con host");
+  // pg otherwise inherits these session startup settings even with a structured config.
+  if (process.env.PGOPTIONS || process.env.PGREPLICATION) {
+    throw new Error("Prisma no admite PGOPTIONS ni PGREPLICATION");
   }
-  return new PrismaPg({ connectionString });
+  const { host, port, user, password, database, loopback } = connection;
+  return new PrismaPg({
+    host,
+    port,
+    user,
+    password,
+    database,
+    ssl: loopback ? false : { rejectUnauthorized: true },
+    sslnegotiation: "postgres",
+    max: 2,
+    connectionTimeoutMillis: 5_000,
+    idleTimeoutMillis: 5_000,
+  }, { schema: "public" });
 }
 
 // Scripts and tests own this client and must call $disconnect() in finally.

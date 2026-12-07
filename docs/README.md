@@ -2,11 +2,12 @@
 
 Este índice separa **requisitos confirmados por el proyecto**, **hechos comprobados en el repositorio** y **decisiones pendientes**. El [esquema Prisma](../prisma/schema.prisma) es la fuente técnica de verdad para modelos y relaciones. El [sistema legacy](../legacy/README.md) es una referencia funcional, no una especificación definitiva.
 
-La [Fase 4 está cerrada](planificacion/roadmap.md#cierre-de-la-fase-4): el usuario confirmó una validación manual satisfactoria de los bloques 4.1–4.10 y de Auditoría. Las guías se conservan para regresión y la verificación automatizada pendiente corresponde a la auditoría previa a producción. La Fase 5 es la siguiente etapa, aún no iniciada.
+La [Fase 4 está cerrada](planificacion/roadmap.md#cierre-de-la-fase-4): el usuario confirmó una validación manual satisfactoria de los bloques 4.1–4.10 y de Auditoría. Las guías se conservan para regresión. En la Fase 5, [5.3.1 se validó localmente](planificacion/roadmap.md#531--separación-de-conexiones-postgresql); la verificación remota sigue pendiente.
 
 ## Arquitectura y decisiones
 
 - [Modelo de datos](arquitectura/modelo-datos.md): relaciones Prisma y diagramas.
+- [Conexiones PostgreSQL](arquitectura/conexiones-postgresql.md): runtime y CLI, TLS, pool y permisos propuestos para la validación remota.
 - [0001 — Separación de flujos operacionales](decisiones/0001-separacion-flujos-operacionales.md).
 
 ## Módulos
