@@ -5,8 +5,11 @@ Nueva aplicación operacional para Control y Monitoreo de pisciculturas.
 **Estado:** Fase 4 cerrada formalmente. El usuario confirmó que la validación
 manual de los bloques 4.1–4.10 y de Auditoría fue satisfactoria. El
 [registro de cierre](docs/planificacion/roadmap.md#cierre-de-la-fase-4) separa
-esa confirmación del QA histórico y de las verificaciones automatizadas pendientes
-para la auditoría previa a producción. La Fase 5 es la siguiente etapa y no se ha iniciado.
+esa confirmación del QA histórico. En la
+[Fase 5](docs/planificacion/roadmap.md#fase-5--preparación-y-puesta-en-producción-de-control-total-v2)
+se registró la línea base 5.1 y se completó la validación local de 5.2.
+Vercel y los hallazgos H03–H10 siguen pendientes; no hay autorización de
+salida a producción.
 
 ## Stack actual
 
@@ -18,6 +21,11 @@ para la auditoría previa a producción. La Fase 5 es la siguiente etapa y no se
 - Supabase Auth con sesiones SSR en cookies (`@supabase/ssr` 0.12.7 y `@supabase/supabase-js` 2.118.0)
 
 Las versiones de las dependencias npm se toman de `package-lock.json`.
+Por seguridad, el lock fija `cross-spawn` en `7.1.2` y actualiza la rama 11 de
+`minimatch` a `11.0.10` sin cambiar `3.1.5`. El override temporal de `effect`
+a `3.22.6` se limita a `@prisma/config@7.10.1`, que todavía fija `3.20.0`.
+Retirar el override cuando una versión oficial de Prisma incorpore la corrección
+y se vuelva a validar el lockfile.
 
 ## Estructura del repositorio
 
@@ -50,7 +58,8 @@ Usar Node.js 24 LTS (indicado en `.nvmrc`) y npm. Con nvm disponible:
 
 ```bash
 nvm use
-npm install
+npm ci
+npm run prisma:generate
 ```
 
 Configurar PostgreSQL local y Supabase Auth como se indica abajo. Después,
@@ -112,7 +121,10 @@ npm run prisma:migrate:status
 npm run prisma:seed
 ```
 
-Prisma carga `DATABASE_URL` desde `.env` mediante `prisma.config.ts`. El cliente
+El CLI carga `DATABASE_URL` desde `.env` mediante `prisma.config.ts` cuando
+está configurada. `npm run prisma:validate` y `npm run prisma:generate` no
+requieren esa variable ni una conexión a la base. Los comandos de datos,
+como las migraciones y el seed, sí requieren conexión configurada. El cliente
 generado se guarda en `src/generated/prisma` y está ignorado por Git. El esquema
 incluye 20 modelos y tres enums. La migración inicial
 `20261008181019_init_control_total` crea las tablas, relaciones, índices y
@@ -134,8 +146,10 @@ o sesiones locales ni se consultan tablas operacionales mediante Supabase.
 ### Cliente Prisma y pruebas relacionales
 
 `src/lib/prisma.ts` exporta el cliente para código de servidor Node.js. Usa el
-cliente generado, `@prisma/adapter-pg` 7.10.1 y `pg` con `DATABASE_URL`; falla
-con un mensaje sin credenciales si falta la URL. Se marca `server-only` y guarda
+cliente generado, `@prisma/adapter-pg` 7.10.1 y `pg`. La aplicación exige
+`DATABASE_URL` al primer intento de conexión: recorta los espacios, exige
+una URL `postgres:` o `postgresql:` con host y rechaza un valor ausente o
+inválido sin mostrarlo. Se marca `server-only` y guarda
 el cliente en `globalThis` durante desarrollo para reutilizar el pool entre
 recargas de Next.js. Las operaciones privadas verifican autorización antes
 de acceder a datos. El layout privado declara el runtime Node.js;
@@ -259,11 +273,17 @@ navegador, nunca en scripts ni en el repositorio):
 ## Validación y ejecución de producción
 
 ```bash
+nvm use
+npm ci
 npm run lint
 npm run build
 npm run start
 ```
 
+`npm ci` instala según el lockfile. `npm run build` ejecuta explícitamente
+`npm run prisma:generate && next build --webpack`; no requiere `DATABASE_URL`
+ni acceso al PostgreSQL operacional. Ni la instalación ni el build ejecutan
+migraciones o seed. Configurar PostgreSQL y Supabase Auth para usar la aplicación.
 `npm run start` sirve la compilación de producción en el puerto 3000.
 Los scripts de desarrollo y compilación utilizan Webpack.
 

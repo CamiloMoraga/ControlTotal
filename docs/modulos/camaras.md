@@ -2,7 +2,9 @@
 
 El monitoreo de cámaras es independiente de Eventos, Reportes y la toma rutinaria de parámetros.
 
-**Estado:** bloque 4.6 cerrado. El usuario confirmó una validación manual satisfactoria. Queda pendiente documentar el QA automatizado focalizado en la auditoría previa a producción.
+**Estado:** bloque 4.6 cerrado. La validación manual satisfactoria confirmada
+por el usuario pertenece al cierre de Fase 4. La auditoría 5.1 añadió evidencia
+automatizada focalizada, no una nueva validación manual.
 
 ## 4.6.1 — Documentación y backend
 
@@ -53,7 +55,20 @@ Al crear, omitir la nota la deja en `null`; al editar o actualizar notas, omitir
 
 ### QA automatizado y regresión
 
-El repositorio contiene pruebas de [dominio](../../tests/auth/camaras-dominio.test.cjs), [interfaz](../../tests/auth/camaras-interfaz.test.cjs) y [PostgreSQL](../../tests/db/camaras.test.mjs). No consta un cierre de QA focalizado documentado para 4.6.1 y 4.6.2; esa verificación queda para la auditoría previa a producción. La ausencia de ese registro no implica que las suites anteriores hayan fallado.
+Resultado focal de 5.1 sobre la línea base `c2c82b6`. Comandos desde la raíz,
+con la versión de Node indicada en `.nvmrc`:
+
+| Cobertura | Comando | Resultado |
+| --- | --- | --- |
+| [Dominio y autorización](../../tests/auth/camaras-dominio.test.cjs) | `node --test tests/auth/camaras-dominio.test.cjs` | 16/16 aprobadas. |
+| [Interfaz y PNG](../../tests/auth/camaras-interfaz.test.cjs) | `node --test tests/auth/camaras-interfaz.test.cjs` | 10/10 aprobadas. |
+| [PostgreSQL local](../../tests/db/camaras.test.mjs) | `node --import tsx --test --test-concurrency=1 tests/db/camaras.test.mjs` | 7/7 aprobadas; 20/20 conteos de tablas intactos tras el rollback. |
+
+Dominio e interfaz usan dobles y no sustituyen un navegador real. PostgreSQL
+se limita a la base local `controltotal_dev` en loopback, puerto `5434`; las
+escrituras de prueba y sus fixtures se revierten sin confirmar cambios. Esta
+evidencia no acredita una nueva validación manual ni una regresión con los
+cambios de 5.2.
 
 ### Guía de regresión en navegador
 

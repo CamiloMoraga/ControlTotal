@@ -4,6 +4,7 @@ import { AppHeader } from "@/components/layout/app-header";
 import { requireAuthorizedUser } from "@/lib/auth";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireAuthorizedUser();

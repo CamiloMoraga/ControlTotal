@@ -16,7 +16,7 @@ Este registro distingue la implementación, el QA histórico y la validación ma
 | Bloque 4.3: Eventos operacionales (4.3.1–4.3.4) | **Completado**, con validación manual en navegador confirmada por el usuario | Registro y consulta, interfaz `/eventos`, control de revisión y eliminación física auditada. El cierre de 4.3.4 reportó 116/116 pruebas aprobadas. Véase la [validación del cierre](../modulos/eventos.md#validación-del-cierre). |
 | Bloque 4.4: Toma de Parámetros y Ficha de Crianza (4.4.1–4.4.3) | **Completado** | Backend, registro diario con correcciones 4.4.2b, consulta semanal y exportaciones CSV, PDF y PNG. La validación histórica incluyó la apertura del CSV en Excel y el PDF detallado horizontal; la confirmación de cierre incluye también la captura PNG. Véanse [Toma de Parámetros](../modulos/parametros.md) y [Ficha de Crianza](../modulos/ficha-crianza.md). |
 | Bloque 4.5: Reporte (4.5.1–4.5.3) | **Cerrado** | Contrato y backend (ventana en Santiago, lectura consolidada, guardado parcial con revisión global y auditoría), interfaz única `/reportes` con respaldo de fecha, formato y autoguardado secuencial, y ajustes de cobertura y presentación, con PNG general e individual y PDF. Véanse el [QA histórico y la guía de regresión](../modulos/reportes.md#validación-del-bloque-45). |
-| Bloque 4.6: Cámaras (4.6.1–4.6.2) | **Cerrado** | Catálogo, monitor, notas e incidencias auditadas, y PNG general e individual de cámaras afectadas con copia y descarga. Hay pruebas en el repositorio; queda por documentar el [QA automatizado focalizado](../modulos/camaras.md#qa-automatizado-y-regresión) en la auditoría previa a producción. |
+| Bloque 4.6: Cámaras (4.6.1–4.6.2) | **Cerrado** | Catálogo, monitor, notas e incidencias auditadas, y PNG general e individual de cámaras afectadas con copia y descarga. El [QA automatizado focalizado](../modulos/camaras.md#qa-automatizado-y-regresión) se registró después, en 5.1. |
 | Bloque 4.7: Bitácora (4.7.1–4.7.2) | **Cerrado** | Registro por piscicultura y fecha civil con guardado parcial, revisión y auditoría transaccional; vista `/bitacora` en Reportes con campos autoexpandibles, formato de Actividades, autoguardado y copia. Se conserva el QA histórico del [backend](../modulos/bitacora.md#validación-del-471) y de la [interfaz](../modulos/bitacora.md#qa-automatizado-del-472). |
 | Bloque 4.8: Dashboard Operacional (4.8.1–4.8.2) | **Cerrado** | Consulta de eventos de solo lectura, agregación en Santiago y vista privada `/estadisticas` con filtros, indicadores y gráficos nativos. [QA histórico](../modulos/dashboard.md#qa-automatizado-del-bloque-48); exportación postergada, sin ruta asignada. |
 | Bloque 4.9: Histórico operacional (4.9.1–4.9.2) | **Cerrado** | Consulta de solo lectura de Eventos, Cámaras, Bitácora y Reportes. Vista privada `/historico` con autorización en servidor, filtros GET, paginación y enlaces al origen. Se conservan el [QA del backend](../modulos/historico.md#límites-y-qa-del-backend) y las [pruebas focalizadas de interfaz](../modulos/historico.md#qa-focalizado-de-la-interfaz). |
@@ -35,4 +35,60 @@ Guía de regresión; no es un registro de escenarios ejecutados en el cierre.
 
 ## Fase 5 — Preparación y puesta en producción de Control Total v2
 
-Es la siguiente etapa y no se inicia con este cierre. Su planificación detallada se realizará después de la auditoría previa a producción.
+### 5.1 — Línea base de la auditoría previa a producción
+
+Resultado sobre `main` en `c2c82b6`, anterior a las correcciones 5.2.
+Esta línea base es independiente del QA histórico y del cierre manual de Fase 4.
+
+| Verificación | Resultado de línea base |
+| --- | --- |
+| `npm run test:auth` | 319/319 aprobadas. |
+| `npm run test:db` | 66/66 aprobadas en PostgreSQL local. |
+| `npm run prisma:migrate:status` | 7 migraciones al día. |
+| `npm run build` | Aprobado (17/17). |
+| `npm audit` | 1 crítica, 3 altas y 1 baja. |
+| [Cámaras: QA focalizado](../modulos/camaras.md#qa-automatizado-y-regresión) | 16/16 dominio, 10/10 interfaz y 7/7 PostgreSQL local; rollback con 20/20 conteos intactos. Sin nueva validación manual. |
+
+### 5.2 — Correcciones de seguridad y compilación
+
+**Completado y validado localmente.** No es una autorización de salida a
+producción; la validación en Vercel sigue pendiente.
+
+| Hallazgo | Estado y evidencia |
+| --- | --- |
+| **H01 — Dependencias** | **Cerrado en alcance local.** `npm ls` confirmó `cross-spawn` `7.1.2`, `minimatch` `11.0.10` y `3.1.5`, y `effect` `3.22.6` bajo el override acotado a `@prisma/config@7.10.1`. Prisma, su cliente y adaptador permanecen en `7.10.1`; Next.js permanece en `16.4.6`. Las auditorías completa y sin dev no reportaron vulnerabilidades. |
+| **H02 — Build sin PostgreSQL** | **Corregido y validado localmente; Vercel pendiente.** `npm run build` genera Prisma antes de Next; `generate` y `validate` no requieren URL. El adaptador exige una URL PostgreSQL válida con host al acceder a datos, no al cargar el módulo. Instalar o compilar no ejecuta migraciones ni seed. |
+| **H03–H10** | **Pendientes.** No abordados por estas correcciones. |
+
+El override de `effect` es temporal: la compatibilidad con `@prisma/config`
+se comprobó en los flujos locales de Prisma cubiertos por el QA, no como
+garantía general. Retirarlo cuando una versión oficial de Prisma incorpore la
+corrección y volver a validar el lockfile y esos flujos.
+
+#### QA local de 5.2
+
+Node `24.19.0` y npm `11.17.0`. QA utilizó dos copias temporales del árbol de
+trabajo sobre `c2c82b6`, con los nueve cambios verificados por hash. Ambas se
+crearon dentro de `coverage/` (ignorado por Git) y se eliminaron al terminar.
+
+| Verificación | Resultado |
+| --- | --- |
+| `npm ci --no-audit --no-fund` | Salida 0; 529 paquetes instalados. El lockfile quedó intacto: SHA-256 `d6511405626f417d9d933e7f18cc72fe21a92c258568d7ea566b8863e473bebe`. |
+| `npm run build` (dos ejecuciones) | Ambas con salida 0 en la segunda copia recién instalada, sin generación manual previa, sin `DATABASE_URL` ni credenciales y con red deshabilitada mediante `bwrap`. Cada build informó 4/4 prerenderizados y confirmó 13 páginas privadas dinámicas. El segundo conservó los nueve archivos de caché comprobados y reemplazó el marcador del cliente generado. |
+| `npm run prisma:validate` y `npm run prisma:generate` | Ambos aprobados por separado, sin URL. |
+| `npm run lint` y `tsc --noEmit --incremental false` | Ambos con salida 0. |
+| `npm run test:auth` y `npm run test:db` | 319/319 y 66/66 aprobadas; PostgreSQL local y 20/20 conteos intactos tras rollback. |
+| `npm run prisma:migrate:status` | Salida 0; 7/7 migraciones al día en PostgreSQL local. |
+| `npm audit --json` y `npm audit --omit=dev --json` | Ambas con salida 0 y 0 vulnerabilidades; confirman las auditorías focalizadas previas del lockfile. |
+| Guarda de URL y singleton | 5/5 y 1/1, respectivamente; doble de `server-only` y sin conexión para las entradas inválidas. |
+
+El primer intento diagnóstico del sandbox falló porque no tenía acceso a
+`/etc/os-release`; QA expuso ese archivo y mantuvo la red deshabilitada.
+Los 4/4 prerenderizados de 5.2 y los 17/17 de 5.1 se registraron bajo
+configuraciones distintas de renderizado: no son un inventario de rutas ni
+indican pérdida de rutas.
+
+En los controles focalizados previos, `migrate status` y el seed fallaron
+antes de conectar al no recibir una URL efectiva. Una URL de sólo espacios
+se trata como ausente; en runtime también se rechazan URLs inválidas, de
+otros protocolos o sin host.
