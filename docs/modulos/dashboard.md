@@ -1,6 +1,6 @@
 # Dashboard Operacional
 
-**Estado:** backend de solo lectura (**4.8.1**) e interfaz privada en `/estadisticas` (**4.8.2**) implementados, ambos con QA automatizado aprobado. Para el cierre formal del bloque **4.8** solo resta la validación manual en navegador. Sin cambios de esquema ni migraciones.
+**Estado:** bloque 4.8 cerrado. El usuario confirmó una validación manual satisfactoria. El bloque implementó un backend de solo lectura (**4.8.1**) y una interfaz privada en `/estadisticas` (**4.8.2**), con QA automatizado histórico y sin cambios de esquema ni migraciones.
 
 ## Alcance
 
@@ -39,7 +39,7 @@ El Server Component de `/estadisticas` llama a `requireAuthorizedUser()` antes d
 
 El cierre técnico reportó lint y TypeScript sin diagnósticos; **291/291** pruebas de autenticación (incluidas **12 de interfaz**) y **55/55** de base de datos, con **20/20** conteos de tablas intactos y **0** `DeprecationWarning` de `pg` por consultas solapadas. El build aislado con configuración sintética completó **17/17** y las **7 migraciones** estaban al día. Las pruebas de interfaz usan HTML estático y dobles: no comprueban interacción real en navegador.
 
-## Validación manual pendiente en navegador
+## Guía de regresión en navegador
 
 1. Abrir `/estadisticas` y aplicar **Últimos 7 días**, **Últimos 15 días**, **Este mes** y **Personalizado**. Confirmar el rango aplicado en `DD/MM/YYYY` sin etiqueta de zona horaria y comprobar los límites al aplicar fechas personalizadas.
 2. Combinar filtros y abrir por URL una referencia histórica inactiva para comprobar que se mantiene seleccionada y etiquetada. Verificar que al cambiar el motivo se limpia el submotivo y solo se ofrecen los correspondientes. Probar una URL inválida y volver con **Últimos 7 días**; comprobar que **Atrás** y **Adelante** restauran los filtros y resultados aplicados.

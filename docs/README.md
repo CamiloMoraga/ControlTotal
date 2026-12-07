@@ -2,6 +2,8 @@
 
 Este índice separa **requisitos confirmados por el proyecto**, **hechos comprobados en el repositorio** y **decisiones pendientes**. El [esquema Prisma](../prisma/schema.prisma) es la fuente técnica de verdad para modelos y relaciones. El [sistema legacy](../legacy/README.md) es una referencia funcional, no una especificación definitiva.
 
+La [Fase 4 está cerrada](planificacion/roadmap.md#cierre-de-la-fase-4): el usuario confirmó una validación manual satisfactoria de los bloques 4.1–4.10 y de Auditoría. Las guías se conservan para regresión y la verificación automatizada pendiente corresponde a la auditoría previa a producción. La Fase 5 es la siguiente etapa, aún no iniciada.
+
 ## Arquitectura y decisiones
 
 - [Modelo de datos](arquitectura/modelo-datos.md): relaciones Prisma y diagramas.
@@ -9,14 +11,16 @@ Este índice separa **requisitos confirmados por el proyecto**, **hechos comprob
 
 ## Módulos
 
-- [Toma de Parámetros](modulos/parametros.md).
-- [Ficha de Crianza](modulos/ficha-crianza.md).
-- [Eventos operacionales](modulos/eventos.md).
-- [Cámaras](modulos/camaras.md): catálogo y monitor; interfaz y exportación PNG pendientes.
-- [Reportes](modulos/reportes.md): requisitos sujetos a revisión antes de implementar.
-- [Bitácora](modulos/bitacora.md): bloque futuro pendiente, previsto en el grupo Reportes.
-- [Dashboard Operacional](modulos/dashboard.md): diseño aprobado; implementación pendiente.
-- [Histórico operacional](modulos/historico.md): backend de solo lectura completado técnicamente; interfaz pendiente.
+- Configuración (`/configuracion`): gestión de Pisciculturas, Parámetros, [Catálogos de Eventos](event-catalogs.md) y Cámaras.
+- [Eventos operacionales](modulos/eventos.md): registro y consulta de incidencias.
+- [Toma de Parámetros](modulos/parametros.md) y [Ficha de Crianza](modulos/ficha-crianza.md): registro rutinario de Santa Juana y ficha semanal derivada.
+- [Reporte](modulos/reportes.md): consolidación por fecha de cierre, con exportaciones PNG y PDF.
+- [Cámaras](modulos/camaras.md): catálogo, monitor y exportación PNG.
+- [Bitácora](modulos/bitacora.md): registro por piscicultura y fecha, en el grupo Reportes.
+- [Dashboard Operacional](modulos/dashboard.md): indicadores y gráficos de solo lectura en `/estadisticas`.
+- [Histórico operacional](modulos/historico.md): consulta de registros persistidos, no de su historial de cambios.
+- [Inicio operacional](planificacion/roadmap.md#validación-manual-de-inicio-410): portada privada de solo lectura.
+- Auditoría (`/auditoria`): consulta transversal de cambios auditados.
 
 ## Planificación y documentación previa
 

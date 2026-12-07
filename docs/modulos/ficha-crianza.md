@@ -1,6 +1,6 @@
 # Ficha de Crianza
 
-**Estado:** La consulta semanal (4.4.1), la interfaz y las exportaciones CSV y PDF (4.4.3) cuentan con validación manual previa confirmada por el usuario. La nueva captura PNG está pendiente de validación en navegador. No se incluye comparación lado a lado entre semanas.
+**Estado:** bloque 4.4 cerrado. La confirmación de validación manual satisfactoria del usuario para el cierre incluye la Ficha de Crianza y la captura PNG. No se incluye comparación lado a lado entre semanas.
 
 ## Origen y alcance
 
@@ -33,4 +33,6 @@ El cero es una lectura presente. Una media sin datos es `null`. El cálculo cons
 
 ## Validación del cierre
 
-La validación previa cubrió la vista semanal de lunes a domingo con 19 filas, el antiguo modo captura, la apertura del CSV en Excel y la exportación del PDF detallado en orientación horizontal. Para validar el PNG, copiar y pegar una semana desde un escritorio y una pantalla estrecha; comprobar el resumen completo, una lectura `0.0`, un dato ausente y un responsable largo. Denegar el permiso de portapapeles y comprobar el nombre del PNG descargado y el aviso de respaldo. Comprobar también la vista previa de impresión horizontal y el anexo con el detalle colapsado.
+La validación previa cubrió la vista semanal de lunes a domingo con 19 filas, el antiguo modo captura, la apertura del CSV en Excel y la exportación del PDF detallado en orientación horizontal.
+
+**Guía de regresión:** copiar y pegar el PNG de una semana desde un escritorio y una pantalla estrecha; comprobar el resumen completo, una lectura `0.0`, un dato ausente y un responsable largo. Denegar el permiso de portapapeles y comprobar el nombre del PNG descargado y el aviso de respaldo. Comprobar también la vista previa de impresión horizontal y el anexo con el detalle colapsado.

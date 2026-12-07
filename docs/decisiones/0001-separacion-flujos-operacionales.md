@@ -1,5 +1,7 @@
 # 0001 — Separación de flujos operacionales
 
+> **Nota de vigencia:** la separación de flujos sigue vigente. Los pendientes que se mencionan en el registro corresponden al estado al adoptar el ADR. Los contratos implementados y las reglas que siguen abiertas se consultan en [Toma de Parámetros](../modulos/parametros.md), [Ficha de Crianza](../modulos/ficha-crianza.md) y [Reporte](../modulos/reportes.md).
+
 - **Fecha:** 2026-10-26.
 - **Estado:** aceptada para la separación conceptual; detalles operacionales indicados abajo siguen pendientes.
 - **Contexto:** la toma rutinaria y las incidencias pueden mencionar un mismo parámetro, pero tienen propósito, cobertura y ciclo de vida distintos.

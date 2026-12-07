@@ -2,22 +2,27 @@
 
 Nueva aplicación operacional para Control y Monitoreo de pisciculturas.
 
-**Estado:** Control Total V2 en desarrollo. Configuración permite administrar
-pisciculturas, parámetros y los cinco catálogos de eventos; Auditoría permite consultar sus cambios. Las demás
-secciones operacionales siguen en desarrollo y muestran estados vacíos.
+**Estado:** Fase 4 cerrada formalmente. El usuario confirmó que la validación
+manual de los bloques 4.1–4.10 y de Auditoría fue satisfactoria. El
+[registro de cierre](docs/planificacion/roadmap.md#cierre-de-la-fase-4) separa
+esa confirmación del QA histórico y de las verificaciones automatizadas pendientes
+para la auditoría previa a producción. La Fase 5 es la siguiente etapa y no se ha iniciado.
 
 ## Stack actual
 
-- Next.js con App Router
-- TypeScript
-- Tailwind CSS
+- Node.js 24 LTS y npm
+- Next.js 16.4.6 con App Router y React 19.3.0
+- TypeScript 5.9.3 y Tailwind CSS 4.3.3
 - PostgreSQL 18 local con Docker Compose
-- Prisma 7 con esquema relacional y migraciones versionadas
-- Supabase Auth con sesiones SSR en cookies
+- Prisma 7.10.1 con migraciones versionadas, `@prisma/adapter-pg` 7.10.1 y `pg` 8.23.1
+- Supabase Auth con sesiones SSR en cookies (`@supabase/ssr` 0.12.7 y `@supabase/supabase-js` 2.118.0)
+
+Las versiones de las dependencias npm se toman de `package-lock.json`.
 
 ## Estructura del repositorio
 
-- `src/app/`: rutas, páginas y acciones de Next.js.
+- `src/app/(app)/`: páginas, layout y Server Actions de las secciones privadas.
+- `src/app/(auth)/`: inicio de sesión; `src/app/api/`: Route Handler de exportación CSV. Los grupos `(app)` y `(auth)` no forman parte de las URL.
 - `src/components/` y `src/lib/`: interfaz y lógica de servidor de V2.
 - `prisma/`: esquema, migraciones y datos maestros de PostgreSQL.
 - `tests/auth/` y `tests/db/`: pruebas de V2.
@@ -30,6 +35,14 @@ La copia operativa independiente de V1 se mantiene fuera de este repositorio.
 
 Consultar el [índice de documentación](docs/README.md) para las [especificaciones de módulos](docs/modulos/), las [decisiones arquitectónicas](docs/decisiones/) y el [modelo de datos](docs/arquitectura/modelo-datos.md). El [roadmap](docs/planificacion/roadmap.md) distingue lo implementado de lo pendiente.
 
+| Navegación | Módulos y rutas |
+| --- | --- |
+| Operación | Inicio (`/`), Parámetros (`/parametros`), Ficha de Crianza (`/parametros/ficha-crianza`), Cámaras (`/camaras`). |
+| Reportes | Reporte (`/reportes`), Eventos (`/eventos`), Bitácora (`/bitacora`). |
+| Análisis | Histórico (`/historico`) y Estadísticas —Dashboard Operacional— (`/estadisticas`). |
+| Sistema | Configuración (`/configuracion`): Pisciculturas, Parámetros, Catálogos de Eventos y Cámaras. Auditoría (`/auditoria`). |
+
+Fuera del menú, `/login` ofrece el inicio de sesión y `/api/parametros/ficha-crianza/csv` sirve el CSV autorizado. Las rutas `/reportes/diario` y `/reportes/unificado` redirigen al módulo único `/reportes` después de autorizar y conservan una fecha válida si se indica.
 
 ## Desarrollo local
 
@@ -38,28 +51,36 @@ Usar Node.js 24 LTS (indicado en `.nvmrc`) y npm. Con nvm disponible:
 ```bash
 nvm use
 npm install
-npm run dev
 ```
 
-Abrir [http://localhost:3000](http://localhost:3000).
+Configurar PostgreSQL local y Supabase Auth como se indica abajo. Después,
+ejecutar `npm run dev` y abrir [http://localhost:3000](http://localhost:3000).
 El acceso requiere iniciar sesión con la cuenta autorizada en Supabase Auth.
-Configuración y Auditoría consultan PostgreSQL mediante Prisma. El resto de
-los módulos aún no tiene operaciones de base de datos en la interfaz.
+La aplicación usa PostgreSQL mediante Prisma para los datos operacionales.
+Configuración, Eventos, Parámetros, Reporte, Cámaras y Bitácora tienen
+operaciones de escritura según sus respectivos contratos. Ficha de Crianza,
+Inicio, Dashboard, Histórico y la interfaz de Auditoría ofrecen consultas.
 
 ## PostgreSQL local
 
 Control Total utiliza PostgreSQL 18 en Docker durante desarrollo. Se requiere
 Docker con Docker Compose. Crear `.env` a partir de `.env.example` si no existe y
 configurar `POSTGRES_PASSWORD` con una contraseña exclusiva de desarrollo.
-Configurar `DATABASE_URL` y `DIRECT_URL` con la misma conexión:
+Configurar `DATABASE_URL` con la conexión local:
 `postgresql://controltotal:<contraseña-local>@localhost:5434/controltotal_dev?schema=public`.
-Si la contraseña contiene caracteres reservados de URL, codificarlos en ambas URL.
+Si la contraseña contiene caracteres reservados de URL, codificarlos en la URL.
+`DIRECT_URL` figura en `.env.example`, pero el cliente y el CLI actuales no la usan.
 Las credenciales locales se guardan únicamente en `.env`, que no se versiona.
 Configurar también Supabase Auth según la sección siguiente.
 
 ```bash
 npm run db:up
 npm run db:ps
+```
+
+Para consultar logs o detener el servicio, respectivamente:
+
+```bash
 npm run db:logs
 npm run db:down
 ```
@@ -73,26 +94,34 @@ Datos de conexión para la extensión PostgreSQL de VS Code:
 - SSL: deshabilitado (local)
 - Contraseña: consultar `.env`
 
+Compose publica el puerto `5434` por defecto sin limitarlo a loopback. Usar
+el servicio solo para desarrollo local y no exponerlo a redes no confiables.
+
 El contenedor `controltotal-postgres` utiliza el volumen persistente exclusivo
 `controltotal_postgres_data`, montado en `/var/lib/postgresql` según la convención
 de PostgreSQL 18. Es independiente de PISDATA. `db:down` conserva el volumen;
 no utilizar `docker compose down -v`, ya que elimina los datos locales.
 
+En una base local nueva, aplicar las migraciones antes de cargar el seed:
+
 ```bash
 npm run prisma:validate
 npm run prisma:generate
+npm run prisma:migrate:dev
 npm run prisma:migrate:status
 npm run prisma:seed
 ```
 
 Prisma carga `DATABASE_URL` desde `.env` mediante `prisma.config.ts`. El cliente
 generado se guarda en `src/generated/prisma` y está ignorado por Git. El esquema
-incluye 19 modelos y tres enums. La migración inicial
+incluye 20 modelos y tres enums. La migración inicial
 `20261008181019_init_control_total` crea las tablas, relaciones, índices y
 restricciones locales; tres migraciones normalizan nombres de pisciculturas
-y parámetros, y otra agrega unicidad normalizada a los catálogos de eventos. Para aplicar migraciones pendientes en una base local
-nueva, ejecutar `npm run prisma:migrate:dev`. `npm run prisma:migrate:status`
-muestra su estado. El seed se puede repetir sin duplicar datos y contiene sólo
+y parámetros, otra agrega unicidad normalizada a los catálogos de eventos,
+otra protege la integridad entre motivo y submotivo en Eventos y otra agrega
+`BitacoraDiaria`: siete migraciones versionadas en total.
+`npm run prisma:migrate:status` informa cuáles están aplicadas en la base
+configurada. El seed se puede repetir sin duplicar datos y contiene sólo
 datos maestros; sus catálogos de eventos se limitan a los valores predeterminados
 confirmados en el código legacy. Motivos, submotivos y opciones adicionales
 configuradas en Firestore siguen pendientes de confirmar.
@@ -108,9 +137,8 @@ o sesiones locales ni se consultan tablas operacionales mediante Supabase.
 cliente generado, `@prisma/adapter-pg` 7.10.1 y `pg` con `DATABASE_URL`; falla
 con un mensaje sin credenciales si falta la URL. Se marca `server-only` y guarda
 el cliente en `globalThis` durante desarrollo para reutilizar el pool entre
-recargas de Next.js. Las futuras operaciones privadas deben llamar
-`requireAuthorizedUser()` antes de consultar Prisma, incluso desde Server
-Actions y Route Handlers. El layout privado declara el runtime Node.js;
+recargas de Next.js. Las operaciones privadas verifican autorización antes
+de acceder a datos. El layout privado declara el runtime Node.js;
 no se debe importar este módulo en Client Components ni en Proxy.
 
 Los scripts y pruebas crean un cliente independiente mediante
@@ -124,10 +152,12 @@ npm run test:db
 ```
 
 `test:db` requiere Node 24, dependencias instaladas, `.env` local y PostgreSQL
-disponible en `localhost:5434/controltotal_dev` con el seed inicial. Rechaza
-otras direcciones, puertos, bases, esquemas y parámetros SSL antes de escribir.
-Ejecuta `SELECT 1`, lee cantidades de maestros y compara los conteos de las 19
-tablas antes y después. No usa Supabase ni muestra contraseñas.
+con el seed inicial. Antes de escribir, solo admite los hosts de loopback
+`localhost`, `127.0.0.1` y `[::1]`, en el puerto `5434` y con la base
+`controltotal_dev`. El único parámetro de conexión opcional es `schema=public`.
+La prueba de integración ejecuta `SELECT 1`, lee cantidades de maestros y
+compara los conteos de las 20 tablas antes y después. No usa Supabase ni
+muestra contraseñas.
 Las pruebas lógicas se pueden ejecutar por separado sin PostgreSQL con
 `node --test tests/db/window.test.mjs`.
 
@@ -136,9 +166,10 @@ excepción de control para forzar `ROLLBACK`; cualquier error inesperado tambié
 revierte la transacción. Los errores de restricciones se aíslan con
 `SAVEPOINT`/`ROLLBACK TO SAVEPOINT` dentro de ella. PostgreSQL revierte una
 transacción abierta si el proceso pierde la conexión. Las pruebas lógicas de
-ventanas usan `America/Santiago` y el runner nativo de Node con `tsx`; no
-requieren la base. Ningún fixture se confirma y se conservan los registros
-preexistentes. No usar `prisma migrate reset` ni eliminar el volumen Docker.
+ventanas usan `America/Santiago` y el runner nativo de Node; no requieren `tsx`
+ni la base en la invocación aislada de arriba. Ningún fixture se confirma y
+se conservan los registros preexistentes. No usar `prisma migrate reset` ni
+eliminar el volumen Docker.
 
 La migración `20261128120000_evento_operacional_integridad` protege la combinación
 `motivoId`/`submotivoId` con una clave foránea compuesta hacia
@@ -158,8 +189,8 @@ CONTROL_USER_EMAIL=asistente.controlymonitoreo@cermaq.com
 ```
 
 Se utiliza exclusivamente la clave publicable; no configurar claves de servicio
-ni claves secretas en el cliente. Mantener `DATABASE_URL` y `DIRECT_URL` apuntando
-a PostgreSQL Docker en `localhost:5434`.
+ni claves secretas en el cliente. Mantener `DATABASE_URL` apuntando a PostgreSQL
+Docker en `localhost:5434`.
 
 El proyecto Supabase remoto debe estar activo y accesible para permitir el
 inicio de sesión local y verificar sesiones existentes. La cuenta debe existir
@@ -190,11 +221,13 @@ limpia cookies, invalida la caché de navegación y redirige a `/login`. Si fall
 servicio remoto, igualmente se eliminan las cookies de este navegador y se
 informa que no pudo confirmarse el cierre remoto.
 
-Cada futura Server Action o Route Handler que lea o modifique información
-privada debe llamar individualmente a `requireAuthorizedUser()` antes de usar
-Prisma. Pasar por el layout o por el proxy no autoriza esas operaciones.
+Cada Server Action que lea o modifique información privada debe comprobar
+autorización con `requireAuthorizedUser()` antes de usar Prisma. Los Route
+Handlers también deben autorizar por sí mismos; el CSV de Ficha de Crianza
+usa `getAuthorization()` para responder con códigos HTTP en vez de redirigir.
+Pasar por el layout o por el proxy no autoriza esas operaciones.
 
-### Pruebas de autenticación
+### Pruebas de autenticación, dominio e interfaz
 
 ```bash
 npm run test:auth
@@ -203,7 +236,9 @@ npm run test:auth
 Las pruebas usan el runner nativo de Node y TypeScript ya instalado, con dobles
 de Supabase y Next.js. No utilizan credenciales ni modifican cuentas reales.
 Cubren autorización, formularios, redirecciones, logout, páginas privadas y
-renovación/expiración simuladas con sincronización de cookies.
+renovación/expiración simuladas con sincronización de cookies. La suite
+también contiene pruebas de dominio e interfaz; sus dobles y renderizados
+estáticos no sustituyen la comprobación en un navegador real.
 
 Verificación manual con la cuenta de pruebas existente (contraseña sólo en el
 navegador, nunca en scripts ni en el repositorio):

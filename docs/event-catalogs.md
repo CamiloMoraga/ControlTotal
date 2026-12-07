@@ -1,5 +1,7 @@
 # Catálogos de Eventos: integridad y despliegue
 
+El bloque 4.2 está cerrado, con validación manual de la interfaz confirmada por el usuario. Los cinco catálogos (categorías, condiciones, áreas, motivos y submotivos) se administran en `/configuracion?seccion=eventos`. Véase el [registro de cierre](planificacion/roadmap.md#cierre-de-la-fase-4) para el QA histórico.
+
 La migración `20261025120000_event_catalog_names` añade índices únicos sobre nombres normalizados y restricciones de nombre/orden. Es transaccional y no modifica filas existentes. Antes de ejecutarla en una base con datos adicionales, comprobar posibles colisiones por catálogo con la misma expresión `lower(btrim(regexp_replace(nombre, U&'[[:space:]\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]+', ' ', 'g')))`. Para submotivos, agrupar también por `motivo_id`. Si hay colisiones o nombres/órdenes inválidos, acordar una corrección de datos que conserve UUID y referencias, aplicarla en una migración nueva y volver a ejecutar Prisma Migrate. No editar migraciones aplicadas ni `_prisma_migrations`.
 
 El servicio operacional valida dentro de la transacción que las referencias nuevas estén activas. Si cambia el motivo o el submotivo y queda un submotivo, comprueba la pertenencia del par. Las referencias sin cambios pueden conservarse sin reactivarlas: se puede elegir otro submotivo activo del mismo motivo histórico inactivo. Los nombres históricos siguen visibles. Los catálogos activos para captura excluyen a los submotivos cuyo motivo está inactivo.

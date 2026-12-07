@@ -1,6 +1,6 @@
 # Histórico operacional
 
-**Estado:** el bloque **4.9.1 — backend** está completado técnicamente, con QA automatizado aprobado. El bloque **4.9.2 — interfaz** está implementado en la ruta privada `/historico` y cuenta con pruebas focalizadas aprobadas. El cierre formal queda pendiente únicamente de validación en navegador.
+**Estado:** bloque 4.9 cerrado. El usuario confirmó una validación manual satisfactoria. Se conserva el QA histórico del backend (**4.9.1**) y de la interfaz privada en `/historico` (**4.9.2**).
 
 Histórico permite buscar registros operacionales persistidos sin modificar sus fuentes: [Eventos](eventos.md), [Cámaras](camaras.md), [Bitácora](bitacora.md) y [Reportes](reportes.md). No es un historial de cambios: Auditoría registra quién hizo qué, cuándo y los snapshots que correspondan; Histórico consulta el estado persistido de los registros operacionales. No reconstruye versiones anteriores ni registros eliminados. La toma rutinaria de parámetros y la Ficha de Crianza no son pestañas de Histórico; un parámetro asociado a un evento sigue siendo una referencia del evento, no una medición rutinaria ([ADR 0001](../decisiones/0001-separacion-flujos-operacionales.md)).
 
@@ -86,7 +86,7 @@ Histórico aportó **7/7** pruebas de dominio y **5/5** de BD (una prueba princi
 
 Con Node **24.19.0** y npm **11.17.0**, el comando `node --test tests/auth/historico-dominio.test.cjs tests/auth/historico-ui.test.cjs` aprobó **20/20** pruebas: **7** de dominio y **13** de interfaz. Las pruebas cubren, entre otros, el orden de autorización, la recuperación ante errores, el formulario GET, la presentación de las cuatro fuentes y la paginación. Esta evidencia no sustituye la validación en navegador.
 
-### Validación pendiente en navegador
+### Guía de regresión en navegador
 
 1. Entrar a `/historico` con una sesión autorizada. Abrir las cuatro pestañas y verificar que se distingue la fuente actual, que los registros corresponden a cada módulo y que una búsqueda sin coincidencias muestra el mensaje de esa fuente.
 2. Probar selecciones de 7, 30 y 90 días, además de un personalizado de un solo día y otro que cruce un cambio de hora. Comprobar el rango aplicado y las fechas visibles sin zona ni ciudad. Si se introduce un rango inválido o un parámetro repetido en la URL, verificar el aviso y la recuperación con **Últimos 30 días**.

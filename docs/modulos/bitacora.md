@@ -1,6 +1,6 @@
 # Bitácora
 
-**Estado:** 4.7.1 (esquema y backend) y 4.7.2 (interfaz) implementados técnicamente, con QA automatizado aprobado. El cierre formal del bloque 4.7 queda pendiente de validación en navegador.
+**Estado:** bloque 4.7 cerrado. El usuario confirmó una validación manual satisfactoria. Se conserva el QA automatizado histórico de 4.7.1 (esquema y backend) y 4.7.2 (interfaz).
 
 ## Requisitos confirmados
 
@@ -32,7 +32,7 @@ El éxito devuelve `{ ok: true, changed, updatedAt, registro }`. Los fallos devu
 
 - Matriz de QA con código de salida 0: lint, `tsc`, autenticación **253/253** (7 de Bitácora), base de datos **49/49** (5 de Bitácora), build aislado **16/16** y estado de migraciones con las **7 migraciones locales al día**.
 - Base de datos: **20/20 conteos intactos**; ningún aviso de `pg` en Bitácora y dos fuera del módulo (Eventos y Rutina).
-- No se probó una carrera real entre conexiones ni se realizó validación en navegador.
+- El QA de 4.7.1 no probó una carrera real entre conexiones ni incluyó validación en navegador.
 
 ## 4.7.2 — Interfaz
 
@@ -49,7 +49,7 @@ El éxito devuelve `{ ok: true, changed, updatedAt, registro }`. Los fallos devu
 - Base de datos: **20/20 snapshots intactos**. Hubo dos avisos de `pg`, en Eventos y Rutina, y ninguno en Bitácora. El build aislado avisó que no había caché.
 - No se realizó validación en navegador.
 
-### Validación pendiente en navegador
+### Guía de regresión en navegador
 
 1. Abrir `/bitacora` desde **Reportes**. Verificar Rahue, PCC y Santa Juana con datos de prueba y comprobar que los campos se autoexpanden al cargar y al escribir varias líneas.
 2. En **Actividades**, seleccionar texto y aplicar **Negrita**, **Viñeta** y **Rojo** con puntero y teclado. Con Tab, comprobar que se puede entrar a la barra, aplicar formato sin perder la selección y seguir navegando.

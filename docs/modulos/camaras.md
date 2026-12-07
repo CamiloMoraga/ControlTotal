@@ -2,6 +2,8 @@
 
 El monitoreo de cámaras es independiente de Eventos, Reportes y la toma rutinaria de parámetros.
 
+**Estado:** bloque 4.6 cerrado. El usuario confirmó una validación manual satisfactoria. Queda pendiente documentar el QA automatizado focalizado en la auditoría previa a producción.
+
 ## 4.6.1 — Documentación y backend
 
 - **Configuración → Cámaras** (`/configuracion?seccion=camaras`): catálogo para crear, editar, activar o desactivar cámaras, sin borrado físico. Cada cámara pertenece a una piscicultura; el centro no se puede cambiar al editar. El nombre es único dentro del centro incluso entre cámaras inactivas, sin distinguir mayúsculas, diacríticos ni espacios repetidos. Solo se puede crear o reactivar una cámara en un centro activo.
@@ -45,13 +47,15 @@ Al crear, omitir la nota la deja en `null`; al editar o actualizar notas, omitir
 
 ## 4.6.2 — Interfaz y PNG
 
-**Implementado técnicamente; QA y validación manual en navegador pendientes.**
-
 - **Configuración → Cámaras:** cuarta pestaña, con filtros visuales por piscicultura y actividad, y alta, edición y cambio de actividad. El alta ofrece únicamente centros activos; el centro queda fijo al editar. Al desactivar se confirma el cierre automático de cualquier incidencia abierta. Los errores de validación conservan el formulario.
 - **Monitor:** muestra el snapshot autorizado con las métricas globales y por centro. El selector de centro, el modo solo afectadas y la búsqueda por nombre cambian únicamente la vista. Las duraciones se actualizan localmente cada minuto; los estados, incidencias y notas siguen dependiendo del snapshot del servidor. Una advertencia de revalidación indica que el cambio se guardó y ofrece actualizar la vista, sin reenviar la escritura.
 - **PNG:** el general incluye todos los centros activos, incluso sin cámaras; el individual incluye un solo centro. Ambos incluyen solo filas en `FALLA` o `INTERMITENTE`, además de las métricas completas y las notas correspondientes. El inicio, el corte y la fecha del nombre de archivo se presentan en `America/Santiago`. Se mide el contenido antes de crear el PNG a 2×; si excede los límites del lienzo se informa el error en vez de recortar. Si no se puede copiar al portapapeles, se intenta descargar la misma imagen.
 
-### Validación pendiente en navegador
+### QA automatizado y regresión
+
+El repositorio contiene pruebas de [dominio](../../tests/auth/camaras-dominio.test.cjs), [interfaz](../../tests/auth/camaras-interfaz.test.cjs) y [PostgreSQL](../../tests/db/camaras.test.mjs). No consta un cierre de QA focalizado documentado para 4.6.1 y 4.6.2; esa verificación queda para la auditoría previa a producción. La ausencia de ese registro no implica que las suites anteriores hayan fallado.
+
+### Guía de regresión en navegador
 
 1. Verificar que las tres pestañas previas de Configuración siguen funcionando y que la de Cámaras solo consulta sus datos al abrirla. Probar alta, edición con duplicado, filtros, desactivación de una cámara afectada (cancelar y confirmar), y reactivación.
 2. En el monitor, probar las tres transiciones, dos filas activas, notas de cámara y centro (guardar, limpiar, cancelar), filtros combinados y la diferencia entre ausencia de cámaras y ausencia de coincidencias. Verificar con teclado el foco y los mensajes; dejar correr un minuto y comprobar la duración sin recargar.

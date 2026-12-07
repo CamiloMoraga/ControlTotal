@@ -1,5 +1,7 @@
 # Reporte
 
+**Estado:** bloque 4.5 (4.5.1–4.5.3) cerrado. El usuario confirmó una validación manual satisfactoria del módulo, sin detallar resultados por escenario.
+
 El bloque 4.5 define un solo módulo, **Reporte**, en `/reportes`. Consolida la jornada de las seis pisciculturas elegibles que se indican abajo. La cabecera y el detalle se almacenan en `ReporteUnificado` y `ReporteUnificadoPiscicultura` del [esquema Prisma](../../prisma/schema.prisma). Las tablas `reporte_diario` y `reporte_diario_piscicultura` se conservan y no se usan en este flujo. El 4.5.1 cubre contrato y backend; el 4.5.2, interfaz y exportaciones; el 4.5.3, alcance de la lectura consolidada y ajustes de presentación.
 
 ## Ventana del reporte
@@ -49,24 +51,20 @@ La duración al corte parte del inicio original, incluso si es anterior a la ven
 
 ### Evidencia del cierre técnico de 4.5.1 y 4.5.2
 
-Los bloques 4.5.1 y 4.5.2 están implementados técnicamente. Su validación manual en navegador sigue pendiente.
-
-- **QA técnico:** lint y TypeScript terminaron con código 0; aprobaron 209/209 pruebas de autenticación y 34/34 de base de datos. Los conteos de las 19 tablas quedaron intactos y las 6 migraciones están al día.
+- **QA técnico histórico:** lint y TypeScript terminaron con código 0; aprobaron 209/209 pruebas de autenticación y 34/34 de base de datos. Los conteos de las 19 tablas quedaron intactos y las 6 migraciones estaban al día.
 - **Build oficial:** terminó con código 0 en un entorno aislado con `DATABASE_URL` ficticia, sin credenciales ni destino real de base de datos y sin Auth/Supabase real. Este resultado verifica la compilación, no la configuración en tiempo de ejecución.
 
 ### Cierre técnico de 4.5.3
 
-**Implementado y con QA aprobado.** Los seis comandos de verificación terminaron con código 0:
+En el QA histórico, los seis comandos de verificación terminaron con código 0:
 
 - **Lint y TypeScript:** sin errores.
 - **Autenticación:** 214/214 pruebas aprobadas, incluidas 34 de Reporte.
 - **Base de datos:** 36/36 pruebas aprobadas; los conteos de las 19 tablas y las 9 filas del seed quedaron intactos.
 - **Build:** 16/16 páginas estáticas generadas en un entorno aislado con `DATABASE_URL` ficticia y sin credenciales. Verifica la compilación, no la configuración en tiempo de ejecución.
-- **Estado de migraciones:** las 6 migraciones están al día.
+- **Estado de migraciones:** las 6 migraciones estaban al día.
 
-Queda pendiente la validación en navegador real de ambos PNG con Clipboard (permiso concedido y denegado, incluida la descarga de respaldo) y del PDF multipágina.
-
-### Comprobaciones manuales pendientes
+### Guía de regresión en navegador
 
 1. Abrir el mismo día en dos pestañas. Guardar en la primera y, sin recargar la segunda, editar otro campo. Comprobar que la segunda conserva el borrador, detiene la cola y no sobrescribe la revisión guardada. Pulsar **Recargar reporte**, comparar ambos valores y verificar que solo se reenvía tras confirmar **Aplicar mis borradores**.
 2. Editar un texto y seleccionar otro día. Comprobar que se guarda antes de navegar y que reaparece al reseleccionar la fecha original. Probar **Día anterior**, **Día siguiente**, **Cierre vigente** y una fecha inválida; confirmar que el aviso apunta a la fecha válida. Cambiar una hora y verificar que el rango y los eventos se actualizan antes de exportar.
