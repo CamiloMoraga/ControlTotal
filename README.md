@@ -8,9 +8,12 @@ manual de los bloques 4.1–4.10 y de Auditoría fue satisfactoria. El
 esa confirmación del QA histórico. En la
 [Fase 5](docs/planificacion/roadmap.md#fase-5--preparación-y-puesta-en-producción-de-control-total-v2)
 se registró la línea base 5.1 y se validaron localmente 5.2 y la separación
-de conexiones de 5.3.1 (parte local de H03). La verificación remota de H03,
-la validación en Vercel y H04–H10 siguen pendientes; no hay autorización de
-salida a producción.
+de conexiones de 5.3.1 (parte local de H03).
+[5.3.2 está cerrado en alcance local](docs/planificacion/roadmap.md#532--autenticación-sesiones-y-exposición-local):
+H04 quedó parcialmente preparado, H06 se validó en local y el usuario
+confirmó la aplicación y verificación de la publicación en loopback de H08.
+Las verificaciones remotas de H04, H06 y H08 siguen pendientes; 5.3.3 no
+se ha iniciado y no hay autorización de salida a producción.
 
 ## Stack actual
 
@@ -63,8 +66,10 @@ npm ci
 npm run prisma:generate
 ```
 
-Configurar PostgreSQL local y Supabase Auth como se indica abajo. Después,
-ejecutar `npm run dev` y abrir [http://localhost:3000](http://localhost:3000).
+Configurar PostgreSQL local y [Supabase Auth](#supabase-auth-e-inicio-de-sesión-local)
+como se indica abajo, incluida la excepción de cookies si se usa HTTP.
+Después, ejecutar `npm run dev -- --hostname localhost` y abrir
+[http://localhost:3000](http://localhost:3000).
 El acceso requiere iniciar sesión con la cuenta autorizada en Supabase Auth.
 La aplicación usa PostgreSQL mediante Prisma para los datos operacionales.
 Configuración, Eventos, Parámetros, Reporte, Cámaras y Bitácora tienen
@@ -113,8 +118,12 @@ Datos de conexión para la extensión PostgreSQL de VS Code:
 - SSL: deshabilitado (local)
 - Contraseña: consultar `.env`
 
-Compose publica el puerto `5434` por defecto sin limitarlo a loopback. Usar
-el servicio solo para desarrollo local y no exponerlo a redes no confiables.
+Compose declara el puerto `5434` por defecto (`POSTGRES_PORT`) solo en
+`127.0.0.1` y `[::1]`. El usuario confirmó que `controltotal-postgres` ya
+fue recreado y está operativo con ambas publicaciones en loopback; no
+queda pendiente recrear ese contenedor para este cambio. Consultar el
+[registro local y la guía para futuras recreaciones](docs/arquitectura/autenticacion-seguridad.md#postgresql-local).
+Usar el servicio solo para desarrollo local.
 
 El contenedor `controltotal-postgres` utiliza el volumen persistente exclusivo
 `controltotal_postgres_data`, montado en `/var/lib/postgresql` según la convención
@@ -213,7 +222,7 @@ y configurar estas variables sin versionar credenciales:
 ```env
 NEXT_PUBLIC_SUPABASE_URL=<URL del proyecto Supabase>
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<clave publicable del proyecto>
-CONTROL_USER_EMAIL=asistente.controlymonitoreo@cermaq.com
+CONTROL_USER_EMAIL=<correo de la cuenta autorizada>
 ```
 
 Se utiliza exclusivamente la clave publicable; no configurar claves de servicio
@@ -226,15 +235,21 @@ previamente en Supabase Auth. La aplicación no ofrece registro público ni
 recuperación de contraseña. Es recomendable deshabilitar nuevos registros en la
 configuración de Auth del proyecto si sólo se utilizará la cuenta existente.
 
-Ejecutar `npm run dev`, abrir [localhost:3000](http://localhost:3000) e ingresar
-correo y contraseña en `/login`. El servidor llama `signInWithPassword` y después
+Para usar HTTP en loopback con `next dev`, activar explícitamente
+`CONTROL_AUTH_LOCAL_HTTP=1` en el entorno local y abrir
+[localhost:3000](http://localhost:3000) tras ejecutar `npm run dev -- --hostname localhost`.
+No usar esa excepción en interfaces de red; con HTTPS, dejarla desactivada.
+Al ingresar correo y contraseña en `/login`, el servidor llama `signInWithPassword` y después
 `getUser()` para comprobar la identidad y su correo contra `CONTROL_USER_EMAIL`.
 La comparación elimina espacios en los extremos y no distingue mayúsculas;
 no acepta alias ni direcciones alternativas. Una configuración vacía, otra
-cuenta o una verificación fallida deniegan el acceso. Una cuenta no autorizada
-se desconecta del navegador al intentar ingresar.
+cuenta o una verificación fallida deniegan el acceso. Si se creó una sesión
+para una cuenta no autorizada, se intenta cerrarla y limpiar sus cookies.
 
-Los clientes de `@supabase/ssr` administran las cookies. `src/proxy.ts` llama
+`@supabase/ssr` administra las cookies en servidor. Son `HttpOnly`,
+`SameSite=Lax`, de host y ruta `/`, con `Secure` por defecto. Una sesión de
+la versión anterior puede requerir un nuevo inicio de sesión aprobado.
+`src/proxy.ts` llama
 `getClaims()` para verificar/renovar tokens, sincroniza cookies de request y
 response y aplica cabeceras para impedir caché compartida. El layout y cada
 página privada llaman `requireAuthorizedUser()`, que comprueba el estado actual
@@ -245,15 +260,20 @@ Si el proxy no pudo verificar el token por una indisponibilidad de Auth,
 incluso si la consulta de usuario responde durante una caída parcial del servicio.
 
 El botón **Cerrar sesión** usa una Server Action y `signOut({ scope: "local" })`;
-limpia cookies, invalida la caché de navegación y redirige a `/login`. Si falla el
-servicio remoto, igualmente se eliminan las cookies de este navegador y se
-informa que no pudo confirmarse el cierre remoto.
+intenta limpiar las cookies del proyecto, invalida la caché de navegación y
+redirige a `/login`. Si el cierre remoto no se confirma, se intenta igualmente
+la limpieza local; si esta falla, el aviso pide reintentar sin afirmar que la
+sesión se cerró.
 
 Cada Server Action que lea o modifique información privada debe comprobar
 autorización con `requireAuthorizedUser()` antes de usar Prisma. Los Route
 Handlers también deben autorizar por sí mismos; el CSV de Ficha de Crianza
 usa `getAuthorization()` para responder con códigos HTTP en vez de redirigir.
 Pasar por el layout o por el proxy no autoriza esas operaciones.
+
+La [política de autenticación y seguridad](docs/arquitectura/autenticacion-seguridad.md)
+detalla el bloqueo en Preview conocido, los límites de la protección y la
+validación pendiente por ambiente.
 
 ### Pruebas de autenticación, dominio e interfaz
 

@@ -17,7 +17,10 @@ function environment(t) {
     NEXT_PUBLIC_SUPABASE_URL: "https://test.supabase.co",
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_fixture",
   };
-  const original = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  const keys = [...Object.keys(values), ...Object.keys(process.env).filter((key) =>
+    key === "VERCEL" || key.startsWith("VERCEL_") || key === "CONTROL_AUTH_LOCAL_HTTP")];
+  const original = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  for (const key of keys) delete process.env[key];
   Object.assign(process.env, values);
   t.after(() => {
     for (const [key, value] of Object.entries(original)) {
@@ -554,16 +557,16 @@ function cookieAdapter(t) {
 
 test("cliente servidor usa cookies async: getAll y setAll sólo escriben en contextos permitidos", async (t) => {
   const fixture = cookieAdapter(t);
-  const cookie = { name: "sb-test-auth-token.0", value: "refreshed", options: { path: "/", sameSite: "lax", secure: true } };
+  const cookie = { name: "sb-test-auth-token.0", value: "refreshed", options: { path: "/", sameSite: "lax", secure: true, httpOnly: true } };
   await fixture.server.createClient();
   assert.equal(fixture.adapter.getAll().length, 3);
-  fixture.adapter.setAll([cookie]);
+  fixture.adapter.setAll([cookie], {});
   assert.equal(fixture.written.length, 0);
   await fixture.server.createClient({ canWriteCookies: true });
-  fixture.adapter.setAll([cookie]);
+  fixture.adapter.setAll([cookie], {});
   assert.deepEqual(fixture.written, [cookie]);
   fixture.failWrite = true;
-  assert.throws(() => fixture.adapter.setAll([cookie]), /write failed/);
+  assert.throws(() => fixture.adapter.setAll([cookie], {}), /write failed/);
 });
 
 test("limpieza local expira sólo cookies del proyecto, conserva otras cookies", async (t) => {

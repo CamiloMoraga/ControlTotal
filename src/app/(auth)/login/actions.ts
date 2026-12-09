@@ -7,6 +7,15 @@ import { clearAuthCookies, createClient } from "@/lib/supabase/server";
 
 export type LoginState = { error: string };
 
+async function tryClearAuthCookies() {
+  try {
+    await clearAuthCookies();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function signIn(_state: LoginState, formData: FormData): Promise<LoginState> {
   const email = formData.get("email");
   const password = formData.get("password");
@@ -28,16 +37,20 @@ export async function signIn(_state: LoginState, formData: FormData): Promise<Lo
       // Authorization always uses getUser(), never the email from the form.
       try {
         await supabase.auth.signOut({ scope: "local" });
-      } finally {
-        await clearAuthCookies();
+      } catch {
+        // Still attempt local cleanup if Auth cannot confirm sign-out.
+      }
+      if (!await tryClearAuthCookies()) {
+        return { error: "No se pudo completar el inicio de sesión ni limpiar la sesión local." };
       }
       return { error: authorization.status === "denied"
         ? "Esta cuenta no tiene acceso a Control Total."
         : "No se pudo verificar el acceso. Intenta nuevamente o contacta al administrador." };
     }
   } catch {
-    await clearAuthCookies();
-    return { error: "No se pudo completar el inicio de sesión. Intenta nuevamente." };
+    return { error: await tryClearAuthCookies()
+      ? "No se pudo completar el inicio de sesión. Intenta nuevamente."
+      : "No se pudo completar el inicio de sesión ni limpiar la sesión local." };
   }
 
   revalidatePath("/", "layout");
@@ -52,10 +65,10 @@ export async function signOut(): Promise<void> {
     remoteError = !!error;
   } catch {
     remoteError = true;
-  } finally {
-    await clearAuthCookies();
   }
 
+  const localCleared = await tryClearAuthCookies();
   revalidatePath("/", "layout");
-  redirect(remoteError ? "/login?reason=logout-local" : "/login");
+  redirect(!localCleared ? "/login?reason=logout-failed"
+    : remoteError ? "/login?reason=logout-local" : "/login");
 }

@@ -333,6 +333,7 @@ test("handler CSV: 404 para centro ausente y 503 para lectura fallida o excepci�
 
 test("proxy CSV: excepción de ruta/método acotada, conserva renovación y no cambia vecinos privados", async (t) => {
   const config = {
+    CONTROL_USER_EMAIL: "operator@example.test",
     NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:1",
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "qa-ficticia",
   };

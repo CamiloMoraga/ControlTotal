@@ -4,23 +4,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getAllowedAuthEmail, normalizeEmail } from "@/lib/supabase/policy";
 
 type AuthorizedUser = { id: string; email: string };
 type Authorization =
   | { status: "authorized"; user: AuthorizedUser }
   | { status: "session" | "denied" | "configuration" | "unavailable" };
 
-function normalizeEmail(email: string | undefined) {
-  const normalized = email?.trim().toLowerCase();
-  // Exact comparison only: no aliases, dot removal, or provider-specific rules.
-  return normalized && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
-    ? normalized
-    : null;
-}
-
 // React cache only deduplicates within one server render, never across users/requests.
 export const getAuthorization = cache(async (client?: SupabaseClient): Promise<Authorization> => {
-  const allowedEmail = normalizeEmail(process.env.CONTROL_USER_EMAIL);
+  const allowedEmail = getAllowedAuthEmail();
   if (!allowedEmail) return { status: "configuration" };
 
   try {

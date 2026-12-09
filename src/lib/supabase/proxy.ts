@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { authCookieOptions, authCookiePolicy, getAllowedAuthEmail } from "./policy";
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -8,32 +9,39 @@ export async function updateSession(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   let hasClaims = false;
-  let reason = "session";
+  const allowedEmail = getAllowedAuthEmail();
+  let reason = allowedEmail ? "session" : "configuration";
 
-  try {
-    if (!url || !key) throw new Error("Falta configurar Supabase Auth.");
+  if (allowedEmail) {
+    try {
+      if (!url || !key) throw new Error("Falta configurar Supabase Auth.");
 
-    const supabase = createServerClient(url, key, {
-      cookies: {
-        getAll: () => request.cookies.getAll(),
-        setAll(cookiesToSet, headers) {
-          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-          const previousCookies = response.cookies.getAll();
-          response = NextResponse.next({ request });
-          previousCookies.forEach((cookie) => response.cookies.set(cookie));
-          cookiesToSet.forEach(({ name, value, options }) => {
-            response.cookies.set(name, value, options);
-          });
-          Object.entries(headers).forEach(([name, value]) => response.headers.set(name, value));
+      const policy = authCookiePolicy();
+      const sdkHeaders = new Headers();
+      const supabase = createServerClient(url, key, {
+        cookieOptions: policy,
+        cookies: {
+          getAll: () => request.cookies.getAll(),
+          setAll(cookiesToSet, headers) {
+            cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+            const previousCookies = response.cookies.getAll();
+            response = NextResponse.next({ request });
+            previousCookies.forEach((cookie) => response.cookies.set(cookie));
+            cookiesToSet.forEach(({ name, value, options }) => {
+              response.cookies.set(name, value, authCookieOptions(options, policy));
+            });
+            Object.entries(headers ?? {}).forEach(([name, value]) => sdkHeaders.set(name, value));
+            sdkHeaders.forEach((value, name) => response.headers.set(name, value));
+          },
         },
-      },
-    });
+      });
 
-    const { data, error } = await supabase.auth.getClaims();
-    hasClaims = !error && !!data?.claims;
-    if (error && (!error.status || error.status >= 500)) reason = "unavailable";
-  } catch {
-    reason = "unavailable";
+      const { data, error } = await supabase.auth.getClaims();
+      hasClaims = !error && !!data?.claims;
+      if (error && (!error.status || error.status >= 500)) reason = "unavailable";
+    } catch {
+      reason = "unavailable";
+    }
   }
 
   // GET y HEAD reciben el no-store exacto del handler; Next resuelve los demás métodos.

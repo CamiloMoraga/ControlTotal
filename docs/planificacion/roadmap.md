@@ -120,4 +120,59 @@ Los casos TLS son sintéticos: no verificaron certificados ni conexiones remotas
 La prueba de pool observó concurrencia y reutilización local, no midió el
 vencimiento de los timeouts. **H03 no se cierra en remoto:** la conectividad,
 TLS, roles, `search_path`, Supabase y el comportamiento en Vercel quedan para
-5.4. No se iniciaron 5.3.2 ni 5.4, ni se aplicaron cambios globales o remotos.
+5.4. Al cierre de 5.3.1 no se habían iniciado 5.3.2 ni 5.4 ni se habían
+aplicado cambios globales o remotos.
+
+### 5.3.2 — Autenticación, sesiones y exposición local
+
+**5.3.2 cerrado formalmente en alcance local.** El cierre incorpora la
+[verificación posterior confirmada por el usuario](#verificación-local-confirmada-por-el-usuario),
+separada del QA previo.
+
+| Hallazgo | Estado y límite |
+| --- | --- |
+| **H04 — Autenticación y entornos** | **Preparado parcialmente.** Se mantiene `getUser()` y la autorización por correo normalizado, sin selección por UUID. Preview conocido y correo no configurado correctamente bloquean Auth. No se verificaron identidades ni políticas del proyecto remoto, recuperación/altas ni controles de despliegue en Vercel. |
+| **H06 — Sesiones y manejo de información sensible** | **Validado localmente.** Cookies SSR, logout, caché de rutas privadas y CSV, y configuración de logs de desarrollo. No se verificó la sesión HTTPS real ni el comportamiento en CDN. |
+| **H08 — Exposición local e historial** | **Publicación en loopback aplicada y verificada según el usuario.** No queda pendiente recrear este contenedor para aplicar el cambio. La revisión previa por patrones no encontró secretos en el árbol revisado dentro de su alcance. Se retuvo el historial con configuración cliente histórica de Firebase sin comprobar su vigencia ni si hubo compromiso. |
+
+La [política de autenticación y seguridad](../arquitectura/autenticacion-seguridad.md)
+distingue los controles locales de los pendientes de operación. H04, H06
+y H08 siguen pendientes de verificación remota, incluida la exposición de
+despliegues vigentes e históricos para H08. H07, H09 y H10 siguen pendientes.
+5.3.3 y 5.4 no se han iniciado; este cierre no aplica cambios remotos ni
+autoriza una salida a producción.
+
+#### QA local previo de 5.3.2
+
+Node `24.19.0`, npm `11.17.0`, Next `16.4.6` y Docker Compose `5.8.1`.
+Resultados de QA sobre el conjunto de cambios de 5.3.2:
+
+| Verificación | Resultado |
+| --- | --- |
+| Pruebas focalizadas de Auth | 67/67 aprobadas (subconjunto de la suite); 17 casos nuevos en el bloque. Se comprobó que 22 Server Actions privadas deniegan antes de usar datos. |
+| `npm run test:auth` | 357/357 aprobadas en la ejecución final limpia, sin variables globales de prueba, tras corregir un fixture sintético. |
+| `npm run test:db` y `npm run prisma:migrate:status` | 67/67 aprobadas en PostgreSQL local, con 20/20 conteos de tablas iguales antes y después; 7/7 migraciones al día. Sin migraciones nuevas. |
+| Lint, TypeScript, `prisma:validate` y `prisma:generate` | Los cuatro salieron con código 0. |
+| `npm ci` limpio | 529 paquetes instalados; lockfile intacto. |
+| `npm run build` (dos ejecuciones) | Ambas aprobadas sin red ni credenciales; cada una informó 4/4 prerenderizados y 13 rutas privadas dinámicas. |
+| `npm audit` con y sin dependencias de desarrollo | 0 vulnerabilidades en ambas auditorías. |
+| Docker Compose | Configuración estática: bind dual de loopback comprobado con el puerto predeterminado (`5434`) y con `5544`; no se recreó el contenedor. |
+
+Las pruebas de Auth usaron dobles; no contactaron el servicio real. `HEAD`
+del CSV se comprobó en el proxy, no de extremo a extremo en Next.js. Este
+QA no valida TLS real, caché en CDN, aislamiento en Vercel ni controles de
+cuentas en Supabase.
+
+#### Verificación local confirmada por el usuario
+
+La comprobación posterior a la recreación fue realizada y comunicada por
+el usuario; no corresponde al QA previo ni se reejecutó durante el cierre
+documental.
+
+| Verificación | Resultado confirmado por el usuario |
+| --- | --- |
+| Contenedor y publicación | `controltotal-postgres` recreado, en estado `healthy`, con publicaciones activas sólo en `127.0.0.1:5434` y `[::1]:5434`. |
+| Persistencia | Volumen `controltotal_postgres_data` conservado en `/var/lib/postgresql`. |
+| Estado de migraciones | 7/7 al día. |
+| Suite local de PostgreSQL | 67/67 aprobadas; 0 fallidas, 0 omitidas y 0 canceladas. Tras el rollback, 20/20 conteos de tablas se mantuvieron intactos. |
+| Excepción de cookies HTTP local | El usuario configuró `CONTROL_AUTH_LOCAL_HTTP=1` en su `.env` local. Esto confirma la configuración, no una prueba de inicio de sesión en navegador ni de sesión remota. |
